@@ -479,3 +479,21 @@ func TestCSVExportsReportTruncationAndSize(t *testing.T) {
 		}
 	}
 }
+
+func TestExportReportCSVRating(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	if res, text := h.call(t, "export_report_csv", map[string]any{"kind": "csat", "rating": 1}); res.IsError {
+		t.Fatalf("csat rating refused: %s", text)
+	}
+	if c := h.recorded(); len(c) != 1 || !strings.Contains(c[0].path, "rating=1") || !strings.Contains(c[0].path, "kind=csat") {
+		t.Errorf("calls = %v", c)
+	}
+	for _, args := range []map[string]any{{"kind": "summary", "rating": 2}, {"rating": 2}, {"kind": "csat", "rating": 6}, {"kind": "csat", "rating": 0}} {
+		if res, _ := h.call(t, "export_report_csv", args); !res.IsError {
+			t.Errorf("%v accepted", args)
+		}
+	}
+	if n := len(h.recorded()); n != 1 {
+		t.Errorf("refused ratings sent %d requests", n-1)
+	}
+}

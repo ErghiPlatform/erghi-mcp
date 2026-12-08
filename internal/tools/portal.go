@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/ErghiPlatform/erghi-mcp/internal/erghi"
@@ -390,6 +391,7 @@ type reportExportInput struct {
 	reportFilter
 	Kind    string `json:"kind,omitempty" jsonschema:"summary (default), distribution, breakdown or csat"`
 	GroupBy string `json:"groupBy,omitempty" jsonschema:"Required for kind=breakdown: agent, team, channel, widget or label"`
+	Rating  *int   `json:"rating,omitempty" jsonschema:"Only for kind=csat: just the answers with this rating, 1 to 5"`
 }
 
 type workforceExportInput struct {
@@ -436,6 +438,15 @@ func registerExports(r *registry) {
 		}
 		if group != "" {
 			q.Set("groupBy", group)
+		}
+		if in.Rating != nil {
+			if kind != "csat" {
+				return nil, errors.New("rating applies to kind=csat only; the other exports would ignore it")
+			}
+			if *in.Rating < 1 || *in.Rating > 5 {
+				return nil, fmt.Errorf("rating must be 1 to 5, got %d", *in.Rating)
+			}
+			q.Set("rating", strconv.Itoa(*in.Rating))
 		}
 		return exportCSV(ctx, r, "/api/v1/reports/export.csv", q)
 	})

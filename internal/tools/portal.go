@@ -471,26 +471,54 @@ type autoLabelRule struct {
 
 type setAutoLabelsInput struct {
 	Rules   []autoLabelRule `json:"rules" jsonschema:"Every rule, replacing the current set. An empty list turns automatic labels off."`
-	Confirm bool            `json:"confirm,omitempty" jsonschema:"Required when rules is empty (it switches the feature off). Only set it after the user agreed."`
+	Confirm bool            `json:"confirm,omitempty" jsonschema:"Required when the new list drops a category that has a rule now (an empty list drops them all). Only set it after the user agreed."`
 }
+
+const autoLabelsPath = "/api/v1/insights/auto-labels"
+
+// droppedAutoLabelCategories reads the current rules and returns the
+// categories that have one now but are missing from the new list. The API
+// replaces the whole set, so a partial list silently deletes the rest.
+func droppedAutoLabelCategories(ctx context.Context, r *registry, rules []autoLabelRule) ([]string, error) {
+	raw, err := r.api.Do(ctx, http.MethodGet, autoLabelsPath, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("reading the current automatic labels: %w", err)
+	}
+	var cur struct {
+		Rules []autoLabelRule `json:"rules"`
+	}
+	if err := json.Unmarshal(raw, &cur); err != nil {
+		return nil, fmt.Errorf("reading the current automatic labels: %w", err)
+	}
+	keep := map[string]bool{}
+	for _, rule := range rules {
+		keep[normalizeCategory(rule.Category)] = true
+	}
+	var dropped []string
+	for _, rule := range cur.Rules {
+		if c := normalizeCategory(rule.Category); !keep[c] {
+			dropped = append(dropped, c)
+		}
+	}
+	return dropped, nil
+}
+
+// normalizeCategory matches InsightAutoLabelRule.NormalizeCategory.
+func normalizeCategory(c string) string { return strings.ToLower(strings.TrimSpace(c)) }
 
 func registerAutoLabels(r *registry) {
 	add(r, read, needInbox, &mcp.Tool{
 		Name:        "get_auto_labels",
 		Description: "Automatic labels: which label the insights sweep adds to a conversation for each insight category, the categories that exist, and whether the plan includes the feature.",
 	}, func(ctx context.Context, _ empty) (any, error) {
-		return r.api.Do(ctx, http.MethodGet, "/api/v1/insights/auto-labels", nil, nil)
+		return r.api.Do(ctx, http.MethodGet, autoLabelsPath, nil, nil)
 	})
 	add(r, write, needInbox, &mcp.Tool{
 		Name: "set_auto_labels",
 		Description: "Choose the label added for each insight category. Every rule is replaced: read get_auto_labels first and send the full list. " +
-			"An empty list turns automatic labels off and needs confirm=true. Refused with plan_upgrade_required on plans without the feature.",
+			"A list that drops a category with a rule today removes that rule and needs confirm=true; an empty list turns automatic labels off and needs it too. " +
+			"Refused with plan_upgrade_required on plans without the feature.",
 	}, func(ctx context.Context, in setAutoLabelsInput) (any, error) {
-		if len(in.Rules) == 0 {
-			if err := requireConfirm(in.Confirm); err != nil {
-				return nil, err
-			}
-		}
 		rules := make([]autoLabelRule, 0, len(in.Rules))
 		for _, rule := range in.Rules {
 			lid, err := id("labelId", rule.LabelID)
@@ -502,6 +530,18 @@ func registerAutoLabels(r *registry) {
 			}
 			rules = append(rules, autoLabelRule{Category: rule.Category, LabelID: lid})
 		}
-		return r.api.Do(ctx, http.MethodPut, "/api/v1/insights/auto-labels", nil, map[string]any{"rules": rules})
+		if !in.Confirm {
+			if len(rules) == 0 {
+				return nil, errNotConfirmed
+			}
+			dropped, err := droppedAutoLabelCategories(ctx, r, rules)
+			if err != nil {
+				return nil, err
+			}
+			if len(dropped) > 0 {
+				return nil, fmt.Errorf("this list removes the automatic label for %s (every rule is replaced); ask the user to confirm, then call again with confirm=true, or add those rules back", strings.Join(dropped, ", "))
+			}
+		}
+		return r.api.Do(ctx, http.MethodPut, autoLabelsPath, nil, map[string]any{"rules": rules})
 	})
 }

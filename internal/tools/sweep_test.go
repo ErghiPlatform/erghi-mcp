@@ -268,11 +268,14 @@ func TestChatReadKeyDoesNotSeeWhatsAppTemplates(t *testing.T) {
 func TestPortalConfirmRules(t *testing.T) {
 	h := newHarness(t, Options{Scopes: allScopes})
 	for tool, args := range map[string]map[string]any{
-		"delete_help_article":      {"articleId": uuidA},
-		"unpublish_help_article":   {"articleId": uuidA},
-		"delete_whatsapp_template": {"templateId": uuidA},
-		"submit_whatsapp_template": {"templateId": uuidA},
-		"set_auto_labels":          {"rules": []any{}},
+		"delete_help_article":       {"articleId": uuidA},
+		"unpublish_help_article":    {"articleId": uuidA},
+		"publish_help_article":      {"articleId": uuidA},
+		"accept_help_article_sync":  {"articleId": uuidA},
+		"dismiss_help_article_sync": {"articleId": uuidA},
+		"delete_whatsapp_template":  {"templateId": uuidA},
+		"submit_whatsapp_template":  {"templateId": uuidA},
+		"set_auto_labels":           {"rules": []any{}},
 	} {
 		if res, _ := h.call(t, tool, args); !res.IsError {
 			t.Errorf("%s ran without confirm", tool)
@@ -281,9 +284,64 @@ func TestPortalConfirmRules(t *testing.T) {
 	if n := len(h.recorded()); n != 0 {
 		t.Errorf("unconfirmed calls sent %d requests", n)
 	}
+	// With confirm=true they go through.
+	for _, tool := range []string{"publish_help_article", "accept_help_article_sync", "dismiss_help_article_sync"} {
+		if res, text := h.call(t, tool, map[string]any{"articleId": uuidA, "confirm": true}); res.IsError {
+			t.Errorf("%s refused with confirm: %s", tool, text)
+		}
+	}
 	// Additive and read-back-able writes need none.
 	if res, text := h.call(t, "create_help_article", map[string]any{"title": "Refunds", "locale": "en"}); res.IsError {
 		t.Errorf("create refused: %s", text)
+	}
+	// A non-empty list that keeps every current rule needs none (no rules today).
+	rule := map[string]any{"category": "billing", "labelId": uuidA}
+	if res, text := h.call(t, "set_auto_labels", map[string]any{"rules": []any{rule}}); res.IsError {
+		t.Errorf("set_auto_labels with rules refused: %s", text)
+	}
+}
+
+func TestSetAutoLabelsConfirmsWhenRulesAreDropped(t *testing.T) {
+	current := `{"available":true,"rules":[{"category":"billing","labelId":"` + uuidA + `"},{"category":"shipping","labelId":"` + uuidA + `"}]}`
+	billing := map[string]any{"category": "billing", "labelId": uuidA}
+	shipping := map[string]any{"category": " Shipping ", "labelId": uuidA}
+	refunds := map[string]any{"category": "refunds", "labelId": uuidA}
+	for _, c := range []struct {
+		name    string
+		rules   []any
+		confirm bool
+		wantErr bool
+	}{
+		{"keeps all", []any{billing, shipping}, false, false},
+		{"keeps all and adds", []any{billing, shipping, refunds}, false, false},
+		{"fewer", []any{billing}, false, true},
+		{"same count, one swapped", []any{billing, refunds}, false, true},
+		{"fewer, confirmed", []any{billing}, true, false},
+		{"empty", []any{}, false, true},
+		{"empty, confirmed", []any{}, true, false},
+	} {
+		h := newHarness(t, Options{Scopes: allScopes})
+		h.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/insights/auto-labels" {
+				_, _ = w.Write([]byte(current))
+				return true
+			}
+			return false
+		}
+		res, text := h.call(t, "set_auto_labels", map[string]any{"rules": c.rules, "confirm": c.confirm})
+		if res.IsError != c.wantErr {
+			t.Errorf("%s: error=%v %s", c.name, res.IsError, text)
+		}
+		if c.wantErr && len(c.rules) > 0 && !strings.Contains(text, "confirm") {
+			t.Errorf("%s: error should ask for confirm: %s", c.name, text)
+		}
+		put := false
+		for _, r := range h.recorded() {
+			put = put || r.method == http.MethodPut
+		}
+		if put == c.wantErr {
+			t.Errorf("%s: put=%v", c.name, put)
+		}
 	}
 }
 

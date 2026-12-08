@@ -23,6 +23,19 @@ func TestRequireHTTPS(t *testing.T) {
 	if err := requireHTTPS("u", "https://api.example.com/v1"); err != nil {
 		t.Errorf("https refused: %v", err)
 	}
+	// The error shows scheme and host only, never a path or query that may hold a secret.
+	err := requireHTTPS("webhookUrl", "http://hooks.slack.com/services/T000/B000/s3cr3t?token=abc")
+	if err == nil || !strings.Contains(err.Error(), `"http://hooks.slack.com"`) {
+		t.Errorf("want scheme and host in %v", err)
+	}
+	for _, leak := range []string{"s3cr3t", "token=abc", "/services"} {
+		if err != nil && strings.Contains(err.Error(), leak) {
+			t.Errorf("error echoes %q: %v", leak, err)
+		}
+	}
+	if err := requireHTTPS("u", "not a url/with/secret"); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("non-URL: %v", err)
+	}
 }
 
 func TestPlainHTTPURLsAreRefusedBeforeSending(t *testing.T) {

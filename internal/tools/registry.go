@@ -183,10 +183,16 @@ func id(name, v string) (string, error) {
 
 // requireHTTPS refuses an address the platform will send data or credentials
 // to unless it is an https URL with a host, before anything reaches the API.
+// The error names only the scheme and host: a webhook or Slack URL often
+// carries a secret in its path or query, and errors end up in transcripts.
 func requireHTTPS(name, v string) error {
 	u, err := url.Parse(strings.TrimSpace(v))
 	if err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") {
-		return fmt.Errorf("%s must be an https:// URL with a host (got %q); Erghi sends requests and credentials to it, so plain http is refused", name, v)
+		got := "an address that isn't a URL"
+		if err == nil && (u.Scheme != "" || u.Host != "") {
+			got = fmt.Sprintf("%q", u.Scheme+"://"+u.Host)
+		}
+		return fmt.Errorf("%s must be an https:// URL with a host (got %s); Erghi sends requests and credentials to it, so plain http is refused", name, got)
 	}
 	return nil
 }

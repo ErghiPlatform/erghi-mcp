@@ -14,3 +14,15 @@ ignored server-side, so a filtered answer would quietly cover the whole workspac
   `handoffs`, SLA met and breached, first response split by person and AI, and
   `previousPeriod`. The distribution has `labels` and `bucketBounds`; a breakdown by
   agent or team has an `unassigned` row; `get_ai_cost_usage` has `replies`.
+- `list_whatsapp_templates` needs `manage_inbox_settings` (a `chat:read` key always got 403).
+- Confirm rules: `publish_help_article` and the help-article sync actions need
+  `confirm=true` (docs now say so); `set_auto_labels` needs it when the list drops a
+  current rule or is empty.
+- `export_report_csv` takes `rating` for `kind=csat`. The CSV exports say they stop at
+  10,000 rows, start with a NOTE line when the API reports `X-Truncated`, and a
+  response over 1 MiB fails with advice to narrow the date range.
+- Insight `outcome` accepts `ResolvedByAi` as well as `resolved_by_ai`.
+- `sync_whatsapp_templates` says it overwrites local templates with Meta's copy.
+- https refusals show only the scheme and host, never a path or query.
+- `get_setup_checklist` marks the dashboard's four steps with `onDashboard`.
+- README: running the container against a local API (`--network host`).

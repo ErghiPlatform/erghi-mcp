@@ -316,3 +316,18 @@ func TestCSVExportsDropTheByteOrderMark(t *testing.T) {
 		t.Error("bad kind accepted")
 	}
 }
+
+func TestKnowledgeUploadAllowListMatchesBackend(t *testing.T) {
+	want := []string{".pdf", ".docx", ".txt", ".text", ".md", ".markdown", ".csv"}
+	if !slices.Equal(knowledgeExtensions, want) {
+		t.Errorf("knowledgeExtensions = %v, want %v", knowledgeExtensions, want)
+	}
+	dir := t.TempDir()
+	for _, n := range []string{"a.html", "a.htm"} {
+		p := filepath.Join(dir, n)
+		_ = os.WriteFile(p, []byte("<p>x</p>"), 0o600)
+		if _, err := localFile(p, "file", knowledgeExtensions, maxKnowledgeBytes); err == nil {
+			t.Errorf("%s accepted", n)
+		}
+	}
+}

@@ -302,7 +302,7 @@ func registerKnowledge(r *registry) {
 	if r.opts.LocalFiles {
 		add(r, write, needAI, &mcp.Tool{
 			Name: "upload_knowledge_file",
-			Description: "Add a document file from this computer (PDF, Word, text, Markdown, HTML or CSV, up to 10 MB) to the knowledge base. " +
+			Description: "Add a document file from this computer (PDF, Word (.docx), text (.txt, .text), Markdown or CSV, up to 10 MB) to the knowledge base. " +
 				"Everything in it becomes something the assistant can tell visitors, so only upload a file the user named, and show them its name first. " +
 				"For text you already have, use add_knowledge_document instead. Needs confirm=true.",
 		}, func(ctx context.Context, in uploadFileInput) (any, error) {

@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	knowledgeExtensions = []string{".pdf", ".docx", ".txt", ".md", ".markdown", ".csv", ".html", ".htm"}
+	knowledgeExtensions = []string{".pdf", ".docx", ".txt", ".text", ".md", ".markdown", ".csv"}
 	logoExtensions      = []string{".png", ".jpg", ".jpeg", ".webp"}
 )
 

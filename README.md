@@ -144,7 +144,7 @@ Clients that don't support MCP prompts can paste the example prompts from [docs/
 | Working conversations | Read (`chat:read`): `get_agent_inbox_options`, `list_conversation_notes`, `list_labels_on_conversation`. Act (`chat:write`): `add_conversation_note`, `add_label_to_conversation`, `remove_label_from_conversation`, `assign_conversation`, `unassign_conversation`, `snooze_conversation`, `unsnooze_conversation`, `set_conversation_priority`, `set_conversation_team`, `reopen_conversation`, `bulk_update_conversations`, `apply_macro`, `run_reply_copilot` |
 | Contacts | `list_contacts`, `get_contact` (`contacts:read`), `update_contact` (`contacts:write`) |
 
-\* Reads a file from this computer, so it is offered only in stdio mode (not with `ERGHI_MCP_TRANSPORT=http`). It takes an absolute path, skips hidden files, and accepts only the listed file types and sizes (knowledge: PDF, Word, text, Markdown, CSV, HTML up to 10 MB; logo: PNG, JPEG, WebP up to 1 MB).
+\* Reads a file from this computer, so it is offered only in stdio mode (not with `ERGHI_MCP_TRANSPORT=http`). It takes an absolute path, skips hidden files, and accepts only the listed file types and sizes (knowledge: PDF, Word (.docx), .txt, .text, Markdown (.md, .markdown), CSV up to 10 MB; logo: PNG, JPEG, WebP up to 1 MB).
 
 ## Everything that shapes a reply
 

@@ -18,7 +18,6 @@ import (
 // labels. Each tool maps one API endpoint and keeps its scope.
 
 var (
-	needChatReadOrInbox = []string{scopeChatRead, scopeInbox}
 	helpArticleStatuses = []string{"draft", "published"}
 	reportExportKinds   = []string{"summary", "distribution", "breakdown", "csat"}
 	savingsPeriods      = []string{"current", "previous"}
@@ -270,7 +269,9 @@ func (f waTemplateFields) validate() error {
 }
 
 func registerWhatsAppTemplates(r *registry) {
-	add(r, read, needChatReadOrInbox, &mcp.Tool{
+	// The API lists templates for view_conversations or manage_inbox_settings, and
+	// a key can never hold view_conversations, so chat:read alone gets a 403.
+	add(r, read, needInbox, &mcp.Tool{
 		Name: "list_whatsapp_templates",
 		Description: "The workspace's WhatsApp message templates with Meta's review status (APPROVED, PENDING, REJECTED...), whether they can be sent, and whether the connection can manage templates on Meta. " +
 			"Outside the 24-hour customer window WhatsApp only delivers approved templates.",

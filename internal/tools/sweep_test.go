@@ -217,7 +217,7 @@ func TestRemoteListConversationsStatusCheck(t *testing.T) {
 func TestPortalToolsFollowTheirScope(t *testing.T) {
 	groups := map[string][]string{
 		"configure_ai":          {"list_help_articles", "create_help_article", "publish_help_article", "delete_help_article"},
-		"manage_inbox_settings": {"create_whatsapp_template", "submit_whatsapp_template", "get_auto_labels", "set_auto_labels"},
+		"manage_inbox_settings": {"list_whatsapp_templates", "create_whatsapp_template", "submit_whatsapp_template", "get_auto_labels", "set_auto_labels"},
 		"view_insights":         {"get_savings_summary", "get_savings_settings", "export_report_csv", "export_insights_csv"},
 	}
 	for scope, tools := range groups {
@@ -232,7 +232,7 @@ func TestPortalToolsFollowTheirScope(t *testing.T) {
 				continue
 			}
 			for _, n := range ots {
-				if slices.Contains(names, n) && !(scope == "manage_inbox_settings" && n == "list_whatsapp_templates") {
+				if slices.Contains(names, n) {
 					t.Errorf("%s offered with only %s", n, scope)
 				}
 			}
@@ -249,6 +249,19 @@ func TestPortalToolsFollowTheirScope(t *testing.T) {
 	}
 	if slices.Contains(newHarness(t, Options{Scopes: allScopes}).toolNames(t), "update_savings_settings") {
 		t.Error("savings settings must stay human-only")
+	}
+}
+
+// The API lists WhatsApp templates for view_conversations or
+// manage_inbox_settings; a key can never hold view_conversations, so a
+// chat:read-only key would just get 403s.
+func TestChatReadKeyDoesNotSeeWhatsAppTemplates(t *testing.T) {
+	names := newHarness(t, Options{Scopes: []string{"chat:read"}}).toolNames(t)
+	if slices.Contains(names, "list_whatsapp_templates") {
+		t.Error("list_whatsapp_templates offered to a chat:read-only key")
+	}
+	if !slices.Contains(newHarness(t, Options{Scopes: []string{"manage_inbox_settings"}}).toolNames(t), "list_whatsapp_templates") {
+		t.Error("list_whatsapp_templates missing with manage_inbox_settings")
 	}
 }
 

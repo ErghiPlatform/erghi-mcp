@@ -77,6 +77,17 @@ Use Podman's full path as the command, for example `/opt/podman/bin/podman` (mac
 
 To see the server's own error, run the same command in a terminal with the two variables set; it prints why it stopped.
 
+### Pointing it at a local Erghi API
+
+Inside a container, `localhost` is the container itself, so `-e ERGHI_API_URL=http://localhost:5080` can't reach an API on your machine. Add `--network host` to the `docker run` (or `podman run`) arguments so the container shares the host's network:
+
+```bash
+docker run -i --rm --network host -e ERGHI_CLIENT_ID -e ERGHI_CLIENT_SECRET \
+  -e ERGHI_API_URL=http://localhost:5080 ghcr.io/erghiplatform/erghi-mcp:latest
+```
+
+That works on Linux, and on macOS or Windows when the API runs in the same Docker or Podman VM (for example the local Erghi stack under Podman). With Docker Desktop, host networking must be turned on in its settings. `host.docker.internal` (`host.containers.internal` for Podman) reaches the host too, but only over `https`: the server sends the key over plain `http` to loopback addresses only, so `http://host.docker.internal:5080` is refused. For a plain-`http` API running directly on a Mac or Windows host, run the server without Docker (below) with `ERGHI_API_URL=http://localhost:5080`.
+
 ### Without Docker
 
 ```bash

@@ -331,8 +331,10 @@ func registerWhatsAppTemplates(r *registry) {
 	})
 	add(r, write, needInbox, &mcp.Tool{
 		Name: "sync_whatsapp_templates",
-		Description: "Bring the templates in line with the WhatsApp Business Account: link and update review statuses, import templates made in WhatsApp Manager that Erghi can send, " +
-			"and mark ones Meta no longer lists as DELETED. Needs a connection that knows its WABA.",
+		Description: "Bring the templates in line with the WhatsApp Business Account. Meta's copy wins: a template here that matches one on Meta (by Meta id, or by name and language for one not submitted yet) " +
+			"gets Meta's review status, and its local body and category are overwritten with Meta's when they differ, so unsaved local wording is lost. " +
+			"It also imports templates made in WhatsApp Manager that Erghi can send (up to the workspace limit) and marks ones Meta no longer lists as DELETED. " +
+			"Returns imported, updated, skipped and missing counts. Show the user list_whatsapp_templates first when local templates were edited. Needs a connection that knows its WABA.",
 	}, func(ctx context.Context, _ empty) (any, error) {
 		return r.api.Do(ctx, http.MethodPost, waTemplates+"/sync", nil, nil)
 	})

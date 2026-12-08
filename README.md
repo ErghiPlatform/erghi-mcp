@@ -98,13 +98,13 @@ Then use `erghi-mcp` as the command.
 
 ## 3. Set up your workspace with a prompt
 
-Right after sign-up, the Erghi dashboard shows a **Get your assistant live** checklist. The `setup_erghi` prompt works through the same checklist from your MCP client, and `get_setup_checklist` reports where you are:
+Right after sign-up, the Erghi dashboard shows a **Get your assistant live** checklist with four steps. The `setup_erghi` prompt works through the same steps from your MCP client, and `get_setup_checklist` reports where you are. It reports five steps: the dashboard's four (marked `onDashboard: true`) plus naming the assistant, which the dashboard doesn't show. It checks each step through an endpoint the key can read, so a step the key has no scope for shows as `unknown`:
 
 | Dashboard step | How the MCP server does it | Scope needed |
 |---|---|---|
-| *(before the checklist)* Name the assistant and give it instructions | `update_branding` | `configure_ai` |
-| Add knowledge | `crawl_website`, `add_faq`, `add_knowledge_document`, then `test_assistant` | `configure_ai` |
+| *(not on the dashboard)* Name the assistant and give it instructions | `update_branding` | `configure_ai` |
 | Create a widget | `create_widget`, `get_widget_embed_code` | `manage_widgets` |
+| Add knowledge | `crawl_website`, `add_faq`, `add_knowledge_document`, then `test_assistant` | `configure_ai` |
 | Invite a teammate | Not possible with a key (team members are human-only). The checklist links to the admin app. | n/a |
 | Get your first conversation | You send a message through the widget on your site; `get_setup_checklist` and `get_conversation` confirm it | `chat:read` |
 

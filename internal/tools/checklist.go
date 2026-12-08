@@ -13,12 +13,17 @@ import (
 )
 
 // checklistStep mirrors one step of the "Get your assistant live" checklist
-// on the admin dashboard, plus the persona step the dashboard leaves out.
+// on the admin dashboard (erghi-admin-portal dashboard.component.ts setupSteps:
+// widget, knowledge, teammate, conversation), plus the persona step the
+// dashboard leaves out. The dashboard counts from /api/admin stats, which a key
+// can't read, so each step is checked here through an endpoint the key can.
 type checklistStep struct {
 	Key    string `json:"key"`
 	Title  string `json:"title"`
 	Status string `json:"status"` // done, todo, unknown
-	Detail string `json:"detail"`
+	// OnDashboard is false for the persona step, which the dashboard doesn't show.
+	OnDashboard bool   `json:"onDashboard"`
+	Detail      string `json:"detail"`
 	// Next says how to finish the step: tool names, or an admin-app link
 	// when keys can't do it.
 	Next string `json:"next,omitempty"`
@@ -39,8 +44,9 @@ func RegisterChecklist(server *mcp.Server, api *erghi.Client, opts Options, rem 
 	r := &registry{server: server, api: api, opts: opts}
 	add(r, read, nil, &mcp.Tool{
 		Name: "get_setup_checklist",
-		Description: "The workspace's setup progress, matching the 'Get your assistant live' checklist on the Erghi dashboard " +
-			"(widget, knowledge, teammate, first conversation) plus the assistant's persona. Call it at the start and end of a setup.",
+		Description: "The workspace's setup progress: the four steps of the 'Get your assistant live' checklist on the Erghi dashboard " +
+			"(widget, knowledge, teammate, first conversation; onDashboard=true) plus a fifth step the dashboard doesn't show, the assistant's name and instructions (onDashboard=false). " +
+			"So it reports 5 steps where the dashboard shows 4. Call it at the start and end of a setup.",
 	}, func(ctx context.Context, _ empty) (any, error) {
 		return buildChecklist(ctx, r, rem), nil
 	})
@@ -61,13 +67,21 @@ func buildChecklist(ctx context.Context, r *registry, rem *Remote) checklist {
 		},
 		conversationStep(ctx, rem, r.opts.Scopes, app),
 	}
+	for i := range steps {
+		steps[i].OnDashboard = steps[i].Key != "assistant"
+	}
 	c := checklist{Total: len(steps), Steps: steps, AppURL: app}
+	dashDone := 0
 	for _, s := range steps {
 		if s.Status == "done" {
 			c.Done++
+			if s.OnDashboard {
+				dashDone++
+			}
 		}
 	}
-	c.Summary = "Setup checklist: " + itoa(c.Done) + " of " + itoa(c.Total) + " steps done."
+	c.Summary = "Setup checklist: " + itoa(c.Done) + " of " + itoa(c.Total) + " steps done (" + itoa(dashDone) + " of the dashboard's " +
+		itoa(c.Total-1) + "; the assistant step isn't on the dashboard)."
 	return c
 }
 

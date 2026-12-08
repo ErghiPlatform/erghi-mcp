@@ -192,6 +192,9 @@ func registerIntegrations(r *registry) {
 		}
 		fields := map[string]string{"integrationName": in.Name}
 		if in.BaseURL != "" {
+			if err := requireHTTPS("baseUrl", in.BaseURL); err != nil {
+				return nil, err
+			}
 			fields["baseUrl"] = in.BaseURL
 		}
 		return r.api.DoMultipart(ctx, http.MethodPost, base+"/upload-spec", fields, f)
@@ -225,10 +228,13 @@ func registerIntegrations(r *registry) {
 	})
 	add(r, write, needIntegrations, &mcp.Tool{
 		Name:        "update_integration_base_url",
-		Description: "Change where an integration's calls go. A key can't do this once the integration has saved credentials (a person does it in the admin app), so credentials can't be redirected.",
+		Description: "Change where an integration's calls go. The address must be https; plain http is refused before it is sent. A key can't do this once the integration has saved credentials (a person does it in the admin app), so credentials can't be redirected.",
 	}, func(ctx context.Context, in baseURLInput) (any, error) {
 		iid, err := id("integrationId", in.IntegrationID)
 		if err != nil {
+			return nil, err
+		}
+		if err := requireHTTPS("baseUrl", in.BaseURL); err != nil {
 			return nil, err
 		}
 		return r.api.Do(ctx, http.MethodPatch, base+"/"+iid, nil, map[string]string{"baseUrl": in.BaseURL})

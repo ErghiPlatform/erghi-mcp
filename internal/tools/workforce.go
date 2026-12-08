@@ -146,6 +146,11 @@ type agentTimelineInput struct {
 	TimeZone string `json:"timeZone,omitempty" jsonschema:"IANA time zone, e.g. Africa/Cairo"`
 }
 
+func (f workforceReportInput) validate() error {
+	_, err := enumValue("groupBy", f.GroupBy, workforceGroups)
+	return err
+}
+
 func (f workforceReportInput) query(withGroup bool) url.Values {
 	q := url.Values{}
 	for k, v := range map[string]string{"from": f.From, "to": f.To, "timeZone": f.TimeZone} {
@@ -226,7 +231,7 @@ func registerAwayReasonsAndSkills(r *registry) {
 	add(r, write, needWorkforce, &mcp.Tool{
 		Name: "create_away_reason",
 		Description: "Add an away reason agents can choose (Lunch, Training, ...). The answer is the new reason with its id. " +
-			"Check list_away_reasons first so you don't add a duplicate.",
+			"Call list_away_reasons first: a new workspace already has a default set (for example Lunch and Break), and a name that is already taken is refused with 409 reason_name_taken.",
 	}, func(ctx context.Context, in awayReasonFields) (any, error) {
 		return r.callFeature(ctx, unsupportedWorkforce, http.MethodPost, reasons, nil, in)
 	})
@@ -364,6 +369,9 @@ func registerWorkforceReports(r *registry) {
 		Description: "Time each agent (or team, or day) spent ready, away and offline over a date range, with the away reasons used. " +
 			"Needs a plan with workforce analytics.",
 	}, func(ctx context.Context, in workforceReportInput) (any, error) {
+		if err := in.validate(); err != nil {
+			return nil, err
+		}
 		return r.callFeature(ctx, "the workforce reports", http.MethodGet, "/api/v1/reports/agent-status", in.query(true), nil)
 	})
 	add(r, read, needInsights, &mcp.Tool{
@@ -384,6 +392,9 @@ func registerWorkforceReports(r *registry) {
 		Description: "Workload and quality per agent, team or day: time in each state, chats handled, utilisation against capacity, and offer metrics " +
 			"(received, accepted, missed, accept time).",
 	}, func(ctx context.Context, in workforceReportInput) (any, error) {
+		if err := in.validate(); err != nil {
+			return nil, err
+		}
 		return r.callFeature(ctx, "the workforce reports", http.MethodGet, "/api/v1/reports/agent-performance", in.query(true), nil)
 	})
 }

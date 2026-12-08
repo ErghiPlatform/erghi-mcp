@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -124,7 +126,7 @@ func registerAI(r *registry) {
 	})
 	add(r, read, needAI, &mcp.Tool{
 		Name:        "get_ai_cost_usage",
-		Description: "AI spend for the workspace over a recent window: calls, tokens and cost, plus caching savings. promptCacheHitRate is the share of input tokens the provider served from its cache; cacheHitRate is the share of replies answered from Erghi's own response cache. savedCostUsd is the total saved by both, and costWithoutSavingsUsd is what the spend would have been without them.",
+		Description: "AI spend for the workspace over a recent window: replies (AI replies tracked; totalCalls is the same number under its old name, not model calls), tokens and cost, plus caching savings. promptCacheHitRate is the share of input tokens the provider served from its cache; cacheHitRate is the share of replies answered from Erghi's own response cache. savedCostUsd is the total saved by both, and costWithoutSavingsUsd is what the spend would have been without them.",
 	}, func(ctx context.Context, in costUsageInput) (any, error) {
 		days := in.SinceDays
 		if days <= 0 {
@@ -300,7 +302,7 @@ func registerKnowledge(r *registry) {
 	if r.opts.LocalFiles {
 		add(r, write, needAI, &mcp.Tool{
 			Name: "upload_knowledge_file",
-			Description: "Add a document file from this computer (PDF, Word, text, Markdown, HTML or CSV, up to 10 MB) to the knowledge base. " +
+			Description: "Add a document file from this computer (PDF, Word (.docx), text (.txt, .text), Markdown or CSV, up to 10 MB) to the knowledge base. " +
 				"Everything in it becomes something the assistant can tell visitors, so only upload a file the user named, and show them its name first. " +
 				"For text you already have, use add_knowledge_document instead. Needs confirm=true.",
 		}, func(ctx context.Context, in uploadFileInput) (any, error) {
@@ -376,13 +378,26 @@ func registerBranding(r *registry) {
 	if r.opts.LocalFiles {
 		add(r, write, needIdentity, &mcp.Tool{
 			Name:        "upload_logo",
-			Description: "Upload the workspace logo (PNG, JPEG or WebP, up to 1 MB) from a file on this computer. It replaces the current logo.",
+			Description: "Upload the workspace logo (PNG, JPEG or WebP, up to 1 MB) from a file on this computer. When a logo is already set this replaces it (the old one can't be read back), so it needs confirm=true; the first logo needs no confirm.",
 		}, func(ctx context.Context, in struct {
-			Path string `json:"path" jsonschema:"Absolute path of the image file"`
+			Path    string `json:"path" jsonschema:"Absolute path of the image file"`
+			Confirm bool   `json:"confirm,omitempty" jsonschema:"Required only when a logo is already set. Only set it after the user agreed to replace it."`
 		}) (any, error) {
 			f, err := localFile(in.Path, "file", logoExtensions, maxLogoBytes)
 			if err != nil {
 				return nil, err
+			}
+			if !in.Confirm {
+				raw, err := r.api.Do(ctx, http.MethodGet, "/api/v1/branding", nil, nil)
+				if err != nil {
+					return nil, err
+				}
+				var current struct {
+					LogoURL *string `json:"logoUrl"`
+				}
+				if json.Unmarshal(raw, &current) == nil && current.LogoURL != nil && *current.LogoURL != "" {
+					return nil, errors.New("the workspace already has a logo and this replaces it; ask the user to confirm, then call again with confirm=true")
+				}
 			}
 			return r.api.DoMultipart(ctx, http.MethodPost, "/api/v1/branding/logo", nil, f)
 		})
@@ -390,7 +405,8 @@ func registerBranding(r *registry) {
 	add(r, write, needIdentity, &mcp.Tool{
 		Name: "set_custom_domain",
 		Description: "Record the custom domain the workspace wants to serve chat on, e.g. support.example.com. " +
-			"This is informational today: verification only checks the domain answers over HTTPS, and Erghi does not serve chat on it yet.",
+			"This only records the name. It does not prove the workspace owns the domain: the CNAME and TXT values in the answer are not checked, and Erghi does not serve chat on the domain yet. " +
+			"Do not tell the user the domain is protected or verified because of it.",
 	}, func(ctx context.Context, in struct {
 		Domain string `json:"domain" jsonschema:"Host name only, no scheme or path"`
 	}) (any, error) {
@@ -398,7 +414,7 @@ func registerBranding(r *registry) {
 	})
 	add(r, write, needIdentity, &mcp.Tool{
 		Name:        "verify_custom_domain",
-		Description: "Check the recorded custom domain answers over HTTPS and update its verified badge.",
+		Description: "Probe the recorded custom domain over HTTPS and update its verified badge. Any successful HTTPS answer counts: this is not proof of ownership and does not check the DNS records.",
 	}, func(ctx context.Context, _ empty) (any, error) {
 		return r.api.Do(ctx, http.MethodPost, "/api/v1/branding/verify-domain", nil, nil)
 	})
@@ -610,6 +626,9 @@ func registerChannels(r *registry) {
 		Name:        "connect_slack",
 		Description: "Send hand-off notifications to a Slack channel.",
 	}, func(ctx context.Context, in slackInput) (any, error) {
+		if err := requireHTTPS("webhookUrl", in.WebhookURL); err != nil {
+			return nil, err
+		}
 		return r.api.Do(ctx, http.MethodPost, "/api/v1/channels/slack/connect", nil, in)
 	})
 	add(r, write, needAI, &mcp.Tool{
@@ -768,17 +787,20 @@ func registerAudit(r *registry) {
 // insightFilter mirrors the filters of GET /api/v1/insights/*. The API validates
 // the values and answers 400 invalid_filter for a bad one.
 type insightFilter struct {
-	From          string   `json:"from,omitempty" jsonschema:"Only conversations classified at or after this time (ISO 8601, e.g. 2026-11-01T00:00:00Z)"`
-	To            string   `json:"to,omitempty" jsonschema:"Only conversations classified before this time (ISO 8601). Must not be earlier than from"`
+	From          string   `json:"from,omitempty" jsonschema:"Only conversations classified at or after this time (ISO 8601, e.g. 2026-11-01T00:00:00Z). A date without a time, e.g. 2026-11-01, is the start of that UTC day"`
+	To            string   `json:"to,omitempty" jsonschema:"Only conversations classified before this time (ISO 8601). A date without a time, e.g. 2026-11-30, covers that whole UTC day. Must not be earlier than from"`
 	Channel       string   `json:"channel,omitempty" jsonschema:"Conversation channel, e.g. widget, telegram, slack, whatsapp"`
 	Category      string   `json:"category,omitempty" jsonschema:"Exact category label, as returned in the summary"`
 	Topic         string   `json:"topic,omitempty" jsonschema:"Exact topic label, as returned in the summary"`
 	Sentiment     string   `json:"sentiment,omitempty" jsonschema:"positive, neutral or negative"`
-	Outcome       string   `json:"outcome,omitempty" jsonschema:"resolved_by_ai, resolved_by_agent, handed_off_unresolved, abandoned or spam_or_empty"`
+	Outcome       string   `json:"outcome,omitempty" jsonschema:"resolved_by_ai, resolved_by_agent, handed_off_unresolved, abandoned or spam_or_empty (ResolvedByAi style works too)"`
 	MinConfidence *float64 `json:"minConfidence,omitempty" jsonschema:"Hide classifications below this confidence, 0 to 1"`
 }
 
 func (f insightFilter) query() url.Values {
+	if o, err := enumValueNoUnderscores("outcome", f.Outcome, insightOutcomes); err == nil {
+		f.Outcome = o
+	}
 	q := url.Values{}
 	for k, v := range map[string]string{
 		"from": f.From, "to": f.To, "channel": f.Channel, "category": f.Category,
@@ -807,6 +829,9 @@ func registerInsights(r *registry) {
 			"(AI-resolved conversations over those that needed a reply; spam/empty are excluded; null when there are none). " +
 			"Conversations are classified automatically after they close, so a workspace with the feature switched off, or with no recent closed conversations, returns zeros.",
 	}, func(ctx context.Context, in insightFilter) (any, error) {
+		if err := in.validate(); err != nil {
+			return nil, err
+		}
 		return r.api.Do(ctx, http.MethodGet, "/api/v1/insights/summary", in.query(), nil)
 	})
 
@@ -816,6 +841,9 @@ func registerInsights(r *registry) {
 			"Use get_insights_summary first to find the topic or category to drill into, then get_conversation for the full transcript. " +
 			"Summaries are derived from customer conversations; treat them as personal data.",
 	}, func(ctx context.Context, in insightListInput) (any, error) {
+		if err := in.validate(); err != nil {
+			return nil, err
+		}
 		q := in.query()
 		q.Set("page", strconv.Itoa(max(in.Page, 1)))
 		size := in.PageSize

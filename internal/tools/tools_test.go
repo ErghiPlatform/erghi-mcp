@@ -265,6 +265,19 @@ func TestSetupChecklistMirrorsDashboard(t *testing.T) {
 	if c.Done != 2 || c.Total != 5 || !strings.Contains(text, "https://app.test/users") {
 		t.Errorf("checklist = %+v", c)
 	}
+	// The dashboard shows widget, knowledge, teammate and conversation, in that order.
+	var dash []string
+	for _, s := range c.Steps {
+		if s.OnDashboard {
+			dash = append(dash, s.Key)
+		}
+	}
+	if !slices.Equal(dash, []string{"widget", "knowledge", "teammate", "conversation"}) {
+		t.Errorf("dashboard steps = %v", dash)
+	}
+	if !strings.Contains(c.Summary, "1 of the dashboard's 4") {
+		t.Errorf("summary = %q", c.Summary)
+	}
 }
 
 const integrationID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"

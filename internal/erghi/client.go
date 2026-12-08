@@ -23,6 +23,9 @@ import (
 // maxResponseBytes caps what a single API call can put into a model's context.
 const maxResponseBytes = 1 << 20
 
+// ErrResponseTooLarge is wrapped by the error for a response over the 1 MiB cap.
+var ErrResponseTooLarge = fmt.Errorf("response larger than %d bytes", maxResponseBytes)
+
 // refreshMargin renews the token this long before it expires.
 const refreshMargin = 5 * time.Minute
 
@@ -218,7 +221,14 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 		}
 		contentType = "application/json"
 	}
-	return c.send(ctx, method, path, query, contentType, payload)
+	raw, _, err := c.send(ctx, method, path, query, contentType, payload)
+	return raw, err
+}
+
+// Get sends a GET without a body and also returns the response headers, for
+// callers that read one (the CSV exports' X-Truncated).
+func (c *Client) Get(ctx context.Context, path string, query url.Values) (json.RawMessage, http.Header, error) {
+	return c.send(ctx, http.MethodGet, path, query, "", nil)
 }
 
 // File is one file part of a multipart request.
@@ -247,14 +257,15 @@ func (c *Client) DoMultipart(ctx context.Context, method, path string, fields ma
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
-	return c.send(ctx, method, path, nil, w.FormDataContentType(), buf.Bytes())
+	raw, _, err := c.send(ctx, method, path, nil, w.FormDataContentType(), buf.Bytes())
+	return raw, err
 }
 
-func (c *Client) send(ctx context.Context, method, path string, query url.Values, contentType string, payload []byte) (json.RawMessage, error) {
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, contentType string, payload []byte) (json.RawMessage, http.Header, error) {
 	for attempt := 0; ; attempt++ {
 		token, err := c.bearer(ctx, attempt > 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		target := c.base.String() + path
 		if len(query) > 0 {
@@ -266,7 +277,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		}
 		req, err := http.NewRequestWithContext(ctx, method, target, rdr)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Accept", "application/json")
@@ -276,30 +287,30 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("%s %s: %w", method, path, err)
+			return nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 		resp.Body.Close()
 		if readErr != nil {
-			return nil, readErr
+			return nil, nil, readErr
 		}
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 {
 			apiErr := parseError(resp.StatusCode, raw)
 			if apiErr.Code != "api_key_inactive" {
 				continue
 			}
-			return nil, apiErr
+			return nil, nil, apiErr
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, parseError(resp.StatusCode, raw)
+			return nil, nil, parseError(resp.StatusCode, raw)
 		}
 		if len(raw) > maxResponseBytes {
-			return nil, fmt.Errorf("%s %s: response larger than %d bytes", method, path, maxResponseBytes)
+			return nil, nil, fmt.Errorf("%s %s: %w", method, path, ErrResponseTooLarge)
 		}
 		if len(bytes.TrimSpace(raw)) == 0 {
-			return json.RawMessage(`{"ok":true}`), nil
+			return json.RawMessage(`{"ok":true}`), resp.Header, nil
 		}
-		return raw, nil
+		return raw, resp.Header, nil
 	}
 }
 

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ErghiPlatform/erghi-mcp/internal/erghi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -76,6 +78,7 @@ func Register(server *mcp.Server, api *erghi.Client, opts Options) []string {
 	registerContacts(r)
 	registerWorkforce(r)
 	registerSocial(r)
+	registerPortal(r)
 	return r.added
 }
 
@@ -155,7 +158,7 @@ func errorResult(err error) *mcp.CallToolResult {
 	msg := err.Error()
 	var apiErr *erghi.APIError
 	if errors.As(err, &apiErr) && apiErr.Status == 403 {
-		msg += " — the API key may be missing the scope this action needs; ask the user to create a key with it in the Erghi admin app (Settings → Agent API keys)."
+		msg += " — the API key may be missing the scope this action needs; ask the user to create a key with it in the Erghi admin app (Deploy → Agent API keys)."
 	}
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
 }
@@ -176,4 +179,28 @@ func id(name, v string) (string, error) {
 		return "", fmt.Errorf("%s must be a UUID, got %q", name, v)
 	}
 	return v, nil
+}
+
+// requireHTTPS refuses an address the platform will send data or credentials
+// to unless it is an https URL with a host, before anything reaches the API.
+// The error names only the scheme and host: a webhook or Slack URL often
+// carries a secret in its path or query, and errors end up in transcripts.
+func requireHTTPS(name, v string) error {
+	u, err := url.Parse(strings.TrimSpace(v))
+	if err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") {
+		got := "an address that isn't a URL"
+		if err == nil && (u.Scheme != "" || u.Host != "") {
+			got = fmt.Sprintf("%q", u.Scheme+"://"+u.Host)
+		}
+		return fmt.Errorf("%s must be an https:// URL with a host (got %s); Erghi sends requests and credentials to it, so plain http is refused", name, got)
+	}
+	return nil
+}
+
+// optionalHTTPS is requireHTTPS for a value that may be left out.
+func optionalHTTPS(name string, v *string) error {
+	if v == nil || *v == "" {
+		return nil
+	}
+	return requireHTTPS(name, *v)
 }

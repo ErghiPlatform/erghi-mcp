@@ -6,7 +6,7 @@ It runs as a small Docker container (about 12 MB, distroless, non-root) and auth
 
 ## 1. Create an API key
 
-In the Erghi admin app, go to **Settings → Agent API keys → Create key**. Then:
+In the Erghi admin app, go to **Deploy → Agent API keys → + Create Key**. Then:
 
 - Pick only the scopes you need. You can't give a key a permission you don't have yourself.
 - Copy the client ID and secret. The secret is shown once.
@@ -17,15 +17,15 @@ In the Erghi admin app, go to **Settings → Agent API keys → Create key**. Th
 | `chat:write` | Work conversations: reply, resolve and reopen, internal notes, labels, assign and unassign, snooze, priority, team, bulk actions, shared macros, and the reply copilot (draft, summarize, rewrite, translate; each use counts as an AI reply) |
 | `contacts:read` | Search and read contacts (name, email, phone, recent conversations). Personal data: never on by default, and every read is audited. |
 | `contacts:write` | Edit a contact's name, email and phone. Never on by default; every edit is audited. |
-| `configure_ai` | Assistant model and persona, knowledge base (including file uploads), website crawls, channels (Telegram/Slack/WhatsApp/email), action policies, AI and voice usage, reply engines (the user's own agents that answer a widget instead of Erghi AI) and which widget they answer |
+| `configure_ai` | Help centre articles, assistant model and persona, knowledge base (including file uploads), website crawls, channels (Telegram/Slack/WhatsApp/email), action policies, AI and voice usage, reply engines (the user's own agents that answer a widget instead of Erghi AI) and which widget they answer |
 | `manage_workspace_identity` | Company name, colours, logo, widget theme, legal and support links, custom domain |
 | `manage_widgets` | Create, configure and deactivate chat widgets; embed code; proactive widget campaigns; read the reply-engine names and which one answers a widget |
 | `manage_integrations` | Connect the product's APIs from OpenAPI documents, set request bindings and AI instructions, test, turn on or off. Outgoing webhooks. Never integration credentials. Webhooks also need `chat:read`, since they send conversation content. |
 | `view_audit_logs` | Security and configuration audit log |
-| `manage_inbox_settings` | How conversations are organised: labels, saved replies, teams, inbox members, assignment, business hours, SLA policies, automation rules, the satisfaction survey. Not conversations themselves. |
+| `manage_inbox_settings` | WhatsApp message templates, automatic labels, how conversations are organised: labels, saved replies, teams, inbox members, assignment, business hours, SLA policies, automation rules, the satisfaction survey. Not conversations themselves. |
 | `manage_workforce` | The support floor: force an agent's status or sign them out, away reasons, routing skills and agent routing profiles, workforce and assignment settings, and the live board. Needs a server with workforce management. |
 | `moderate_social` | The social inbox: read comments and posts of connected Facebook Pages and Instagram accounts, hide or unhide, mark done, reply (publicly or privately). Settings of a connected account need `configure_ai`. Connecting an account is done in the dashboard. |
-| `view_insights` | Conversation insights (topics, sentiment, outcomes), support reports, workforce and social reports and satisfaction-survey answers (read-only). Create the key with the "View insights" scope in Agent keys; Free workspaces get a plan_upgrade_required error. |
+| `view_insights` | Savings figures, CSV exports, conversation insights (topics, sentiment, outcomes), support reports, workforce and social reports and satisfaction-survey answers (read-only). Create the key with the "Read conversation insights" scope under Deploy → Agent API keys; Free workspaces get a plan_upgrade_required error. |
 
 The server only offers tools the key's scopes allow. The API checks every scope again on its own side.
 
@@ -77,6 +77,17 @@ Use Podman's full path as the command, for example `/opt/podman/bin/podman` (mac
 
 To see the server's own error, run the same command in a terminal with the two variables set; it prints why it stopped.
 
+### Pointing it at a local Erghi API
+
+Inside a container, `localhost` is the container itself, so `-e ERGHI_API_URL=http://localhost:5080` can't reach an API on your machine. Add `--network host` to the `docker run` (or `podman run`) arguments so the container shares the host's network:
+
+```bash
+docker run -i --rm --network host -e ERGHI_CLIENT_ID -e ERGHI_CLIENT_SECRET \
+  -e ERGHI_API_URL=http://localhost:5080 ghcr.io/erghiplatform/erghi-mcp:latest
+```
+
+That works on Linux, and on macOS or Windows when the API runs in the same Docker or Podman VM (for example the local Erghi stack under Podman). With Docker Desktop, host networking must be turned on in its settings. `host.docker.internal` (`host.containers.internal` for Podman) reaches the host too, but only over `https`: the server sends the key over plain `http` to loopback addresses only, so `http://host.docker.internal:5080` is refused. For a plain-`http` API running directly on a Mac or Windows host, run the server without Docker (below) with `ERGHI_API_URL=http://localhost:5080`.
+
 ### Without Docker
 
 ```bash
@@ -87,13 +98,13 @@ Then use `erghi-mcp` as the command.
 
 ## 3. Set up your workspace with a prompt
 
-Right after sign-up, the Erghi dashboard shows a **Get your assistant live** checklist. The `setup_erghi` prompt works through the same checklist from your MCP client, and `get_setup_checklist` reports where you are:
+Right after sign-up, the Erghi dashboard shows a **Get your assistant live** checklist with four steps. The `setup_erghi` prompt works through the same steps from your MCP client, and `get_setup_checklist` reports where you are. It reports five steps: the dashboard's four (marked `onDashboard: true`) plus naming the assistant, which the dashboard doesn't show. It checks each step through an endpoint the key can read, so a step the key has no scope for shows as `unknown`:
 
 | Dashboard step | How the MCP server does it | Scope needed |
 |---|---|---|
-| *(before the checklist)* Name the assistant and give it instructions | `update_branding` | `configure_ai` |
-| Add knowledge | `crawl_website`, `add_faq`, `add_knowledge_document`, then `test_assistant` | `configure_ai` |
+| *(not on the dashboard)* Name the assistant and give it instructions | `update_branding` | `configure_ai` |
 | Create a widget | `create_widget`, `get_widget_embed_code` | `manage_widgets` |
+| Add knowledge | `crawl_website`, `add_faq`, `add_knowledge_document`, then `test_assistant` | `configure_ai` |
 | Invite a teammate | Not possible with a key (team members are human-only). The checklist links to the admin app. | n/a |
 | Get your first conversation | You send a message through the widget on your site; `get_setup_checklist` and `get_conversation` confirm it | `chat:read` |
 
@@ -133,13 +144,18 @@ Clients that don't support MCP prompts can paste the example prompts from [docs/
 | Inbox settings | Labels: `list_conversation_labels`, `create_conversation_label`, `update_conversation_label`, `delete_conversation_label`. Saved replies: `list_saved_replies`, `create_saved_reply`, `update_saved_reply`, `delete_saved_reply`. Teams: `list_teams`, `get_team`, `create_team`, `update_team`, `delete_team`, `list_team_members`, `add_team_member`, `remove_team_member`. Routing: `list_assignable_members`, `list_inbox_members`, `add_inbox_member`, `remove_inbox_member`, `get_assignment_settings`, `update_assignment_settings`. Hours and SLAs: `get_business_hours`, `set_business_hours`, `clear_inbox_business_hours`, `list_sla_policies`, `get_sla_policy`, `create_sla_policy`, `update_sla_policy`, `delete_sla_policy`. Automations: `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation`, `reorder_automations`, `test_automation`, `list_automation_runs`. Survey: `get_csat_settings`, `update_csat_settings` |
 | Workforce | `manage_workforce`: `set_agent_status`, `sign_out_agent`, `create_away_reason`, `update_away_reason`, `archive_away_reason`, `create_routing_skill`, `update_routing_skill`, `archive_routing_skill`, `get_agent_routing_profile`, `update_agent_routing_profile`, `update_workforce_settings`, `get_workforce_settings`, `get_workforce_live`, `list_away_reasons`, `list_routing_skills` (and `get_assignment_settings`, `update_assignment_settings`). Reports (`view_insights`): `get_agent_status_report`, `get_agent_status_timeline`, `get_agent_performance_report` |
 | Social inbox | Settings (`configure_ai`): `list_social_connections`, `get_social_connection_settings`, `update_social_connection_settings`, `get_social_disconnect_preview`. Comments (`moderate_social`): `list_social_inbox_accounts`, `list_social_posts`, `list_social_comments`, `hide_social_comment`, `unhide_social_comment`, `mark_social_comment_done`, `reply_to_social_comment`, `private_reply_to_social_comment`, `ignore_social_commenter`. Report (`view_insights`): `get_social_report` |
+| Help centre | `configure_ai`: `list_help_articles`, `get_help_article`, `preview_help_article`, `create_help_article`, `update_help_article`, `publish_help_article`, `unpublish_help_article`, `reindex_help_article`, `delete_help_article`, `accept_help_article_sync`, `dismiss_help_article_sync`. Saving only makes a draft; nothing is public or in the assistant's knowledge until `publish_help_article` |
+| WhatsApp templates | `manage_inbox_settings`: `list_whatsapp_templates`, `create_whatsapp_template`, `update_whatsapp_template`, `submit_whatsapp_template` (to Meta for review), `sync_whatsapp_templates`, `delete_whatsapp_template`. A `chat:read` key can't list templates: the API lets people who see conversations read them, and a key can't hold that permission |
+| Savings | `get_savings_summary`, `get_savings_settings` (`view_insights`). Changing the savings settings is people-only |
+| CSV exports | `export_report_csv`, `export_agent_status_report_csv`, `export_agent_performance_report_csv`, `export_social_report_csv`, `export_insights_csv` (`view_insights`; workforce and insights exports need a plan that includes them) |
+| Automatic labels | `get_auto_labels`, `set_auto_labels` (`manage_inbox_settings`; plan-gated, otherwise `plan_upgrade_required`) |
 | Audit | `list_audit_logs` |
-| Insights and reports | `get_insights_summary`, `list_insight_conversations`, `get_report_summary`, `get_first_response_distribution`, `get_report_breakdown`, `list_csat_responses` (need the `view_insights` scope) |
+| Insights and reports | `get_insights_summary`, `list_insight_conversations`, `get_report_summary`, `get_first_response_distribution`, `get_report_breakdown`, `list_csat_responses` (need the `view_insights` scope). The report tools and `export_report_csv` filter by `agentId`, `teamId`, `widgetId` and `channel`; `list_csat_responses` takes `agentId` and `teamId` only and refuses the other two |
 | Conversations | `list_conversations`, `get_conversation`, `send_reply`, `resolve_conversation`, `get_billing_plans` (forwarded from Erghi's hosted MCP endpoint), `list_conversation_messages` |
 | Working conversations | Read (`chat:read`): `get_agent_inbox_options`, `list_conversation_notes`, `list_labels_on_conversation`. Act (`chat:write`): `add_conversation_note`, `add_label_to_conversation`, `remove_label_from_conversation`, `assign_conversation`, `unassign_conversation`, `snooze_conversation`, `unsnooze_conversation`, `set_conversation_priority`, `set_conversation_team`, `reopen_conversation`, `bulk_update_conversations`, `apply_macro`, `run_reply_copilot` |
 | Contacts | `list_contacts`, `get_contact` (`contacts:read`), `update_contact` (`contacts:write`) |
 
-\* Reads a file from this computer, so it is offered only in stdio mode (not with `ERGHI_MCP_TRANSPORT=http`). It takes an absolute path, skips hidden files, and accepts only the listed file types and sizes (knowledge: PDF, Word, text, Markdown, CSV, HTML up to 10 MB; logo: PNG, JPEG, WebP up to 1 MB).
+\* Reads a file from this computer, so it is offered only in stdio mode (not with `ERGHI_MCP_TRANSPORT=http`). It takes an absolute path, skips hidden files, and accepts only the listed file types and sizes (knowledge: PDF, Word (.docx), .txt, .text, Markdown (.md, .markdown), CSV up to 10 MB; logo: PNG, JPEG, WebP up to 1 MB).
 
 ## Everything that shapes a reply
 
@@ -195,7 +211,7 @@ Put it behind TLS before you expose it beyond localhost. Anyone holding the HTTP
   - With `manage_integrations` a key can connect and configure APIs, but integration credentials, the widget identity secret and API keys stay human-only (403 `api_key_not_allowed`). Once an integration has credentials, a key can't change its base URL, so it can't redirect them to another server.
   - Endpoints are closed to keys unless they are explicitly opened for a scope.
 - **Short-lived tokens, fast revocation.** The key is exchanged for a two-hour token and renewed automatically. Revoking or expiring the key in the admin app stops it within about 30 seconds, including tokens already issued.
-- **Destructive actions need `confirm=true`.** This covers deletes, disconnects, deactivations, removing team or inbox members, replacing an integration's spec, rotating a webhook secret, uploading a local file, and testing any integration endpoint that isn't a GET (it runs against the real system). Creating or changing a reply engine, enabling or disabling one, rotating its secret, and choosing which engine answers a widget need it too: they decide where visitor conversations go and whether Erghi AI stops answering. Creating a webhook, or pointing one at a new address, also needs it: a webhook sends conversation content to that address. So do bulk conversation actions and running a macro, which can send a saved reply to the customer. The model is told to set it only after you explicitly agree.
+- **Destructive actions need `confirm=true`.** This covers deletes, disconnects, deactivations, removing team or inbox members, replacing an integration's spec, rotating a webhook secret, uploading a local file, and testing any integration endpoint that isn't a GET (it runs against the real system). Creating or changing a reply engine, enabling or disabling one, rotating its secret, and choosing which engine answers a widget need it too: they decide where visitor conversations go and whether Erghi AI stops answering. Creating a webhook, or pointing one at a new address, also needs it: a webhook sends conversation content to that address. So do bulk conversation actions and running a macro, which can send a saved reply to the customer. The model is told to set it only after you explicitly agree. **One rule for confirm:** it is needed to delete, remove, disconnect or deactivate something, to make something public, for anything that sends data to an outside address or a real system or changes where conversations go, and for a replacement that discards something you cannot read back (`upload_logo` needs it only when a logo already exists). Additive or read-back-able edits do not need it: adding an inbox member, creating a help article draft, editing a help article, creating a label, and `set_auto_labels` with a list that keeps every current rule. Publishing a help article needs confirm (it goes public and into the assistant's answers), and so do unpublishing or deleting one, accepting or dismissing a GitHub update to it (one side's text is discarded), submitting a WhatsApp template to Meta, and a `set_auto_labels` list that drops a current rule or is empty (which switches automatic labels off). URLs you give for webhooks, Slack, integrations and reply engines must be `https://`; plain `http` is refused.
 - **Read-only mode** (`ERGHI_MCP_READ_ONLY=true`) for audits and dashboards.
 - **No path steering.** Resource ids are validated as UUIDs, and channel names and inbox types against fixed lists, before they reach a URL.
 - **Local files only in stdio mode.** `upload_knowledge_file` and `upload_logo` exist only when the server runs on your own computer, read only the absolute path you name, and refuse hidden files, other file types and oversize files.
@@ -222,7 +238,9 @@ go build ./cmd/erghi-mcp
 docker build -t erghi-mcp .
 ```
 
-Releases: pushing a `vX.Y.Z` tag publishes `ghcr.io/erghiplatform/erghi-mcp` for amd64 and arm64.
+Releases: pushing a `vX.Y.Z` tag publishes `ghcr.io/erghiplatform/erghi-mcp` for amd64 and arm64. See [CHANGELOG.md](CHANGELOG.md).
+
+**Release order:** the next release must be tagged only after the Erghi backend with the reports fixes (agent, team, widget and channel filters on every report, and the new summary fields) is deployed. An older API ignores those filters on the reports, so the answers would look filtered and cover everything.
 
 ## License
 

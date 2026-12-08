@@ -256,6 +256,11 @@ func registerSocialComments(r *registry) {
 			q.Set(k, x)
 		}
 		if in.Category != "" {
+			cat, err := enumValue("category", in.Category, socialCategories)
+			if err != nil {
+				return nil, err
+			}
+			in.Category = cat
 			q.Set("category", in.Category)
 		}
 		for k, v := range map[string]*bool{"hidden": in.Hidden, "needsAttention": in.NeedsAttention, "unanswered": in.Unanswered} {

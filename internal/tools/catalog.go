@@ -793,11 +793,14 @@ type insightFilter struct {
 	Category      string   `json:"category,omitempty" jsonschema:"Exact category label, as returned in the summary"`
 	Topic         string   `json:"topic,omitempty" jsonschema:"Exact topic label, as returned in the summary"`
 	Sentiment     string   `json:"sentiment,omitempty" jsonschema:"positive, neutral or negative"`
-	Outcome       string   `json:"outcome,omitempty" jsonschema:"resolved_by_ai, resolved_by_agent, handed_off_unresolved, abandoned or spam_or_empty"`
+	Outcome       string   `json:"outcome,omitempty" jsonschema:"resolved_by_ai, resolved_by_agent, handed_off_unresolved, abandoned or spam_or_empty (ResolvedByAi style works too)"`
 	MinConfidence *float64 `json:"minConfidence,omitempty" jsonschema:"Hide classifications below this confidence, 0 to 1"`
 }
 
 func (f insightFilter) query() url.Values {
+	if o, err := enumValueNoUnderscores("outcome", f.Outcome, insightOutcomes); err == nil {
+		f.Outcome = o
+	}
 	q := url.Values{}
 	for k, v := range map[string]string{
 		"from": f.From, "to": f.To, "channel": f.Channel, "category": f.Category,

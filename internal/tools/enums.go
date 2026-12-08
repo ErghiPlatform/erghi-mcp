@@ -38,10 +38,27 @@ func enumValue(name, v string, allowed []string) (string, error) {
 	return "", fmt.Errorf("%s must be one of %s, got %q%s", name, strings.Join(allowed, ", "), v, hint)
 }
 
+// enumValueNoUnderscores is enumValue for a filter the API parses as a C#
+// enum name with the underscores removed, ignoring case (InsightsController:
+// Enum.TryParse(outcome.Replace("_", ""), true)), so ResolvedByAi and
+// resolved_by_ai are the same value. It returns the canonical snake_case form.
+func enumValueNoUnderscores(name, v string, allowed []string) (string, error) {
+	key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(v)), "_", "")
+	if key == "" {
+		return "", nil
+	}
+	for _, a := range allowed {
+		if key == strings.ReplaceAll(a, "_", "") {
+			return a, nil
+		}
+	}
+	return "", fmt.Errorf("%s must be one of %s, got %q", name, strings.Join(allowed, ", "), strings.TrimSpace(v))
+}
+
 func (f insightFilter) validate() error {
 	if _, err := enumValue("sentiment", f.Sentiment, insightSentiments); err != nil {
 		return err
 	}
-	_, err := enumValue("outcome", f.Outcome, insightOutcomes)
+	_, err := enumValueNoUnderscores("outcome", f.Outcome, insightOutcomes)
 	return err
 }

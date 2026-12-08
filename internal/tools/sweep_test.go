@@ -497,3 +497,22 @@ func TestExportReportCSVRating(t *testing.T) {
 		t.Errorf("refused ratings sent %d requests", n-1)
 	}
 }
+
+func TestOutcomeIgnoresUnderscoresAndCase(t *testing.T) {
+	for _, v := range []string{"resolved_by_ai", "ResolvedByAi", "RESOLVED_BY_AI", " resolvedbyai "} {
+		got, err := enumValueNoUnderscores("outcome", v, insightOutcomes)
+		if err != nil || got != "resolved_by_ai" {
+			t.Errorf("%q: %q %v", v, got, err)
+		}
+	}
+	if _, err := enumValueNoUnderscores("outcome", "won", insightOutcomes); err == nil {
+		t.Error("won accepted")
+	}
+	h := newHarness(t, Options{Scopes: allScopes})
+	if res, text := h.call(t, "list_insight_conversations", map[string]any{"outcome": "HandedOffUnresolved"}); res.IsError {
+		t.Fatalf("PascalCase outcome refused: %s", text)
+	}
+	if c := h.recorded(); len(c) != 1 || !strings.Contains(c[0].path, "outcome=handed_off_unresolved") {
+		t.Errorf("calls = %v", c)
+	}
+}

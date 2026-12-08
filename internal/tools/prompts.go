@@ -13,7 +13,7 @@ import (
 // the API's own validation.
 const safetyRules = `
 Ground rules:
-- Start with get_api_key_info (and get_setup_checklist for a setup). Only plan steps the key's scopes allow; if a step needs a scope the key lacks, say which one and that the user can create a key with it in the Erghi admin app (Settings → Agent API keys).
+- Start with get_api_key_info (and get_setup_checklist for a setup). Only plan steps the key's scopes allow; if a step needs a scope the key lacks, say which one and that the user can create a key with it in the Erghi admin app (Deploy → Agent API keys).
 - Read the current state before changing it, and show the user what you are about to change. get_erghi_guide explains how each setting affects replies.
 - Never invent secrets (bot tokens, webhook URLs, access tokens). Ask the user for them.
 - Only pass confirm=true after the user has explicitly agreed to that specific removal or disconnection.

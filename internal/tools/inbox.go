@@ -449,7 +449,7 @@ func registerTeamsAndRouting(r *registry) {
 	})
 	add(r, write, needInbox, &mcp.Tool{
 		Name:        "add_inbox_member",
-		Description: "Let an agent receive conversations from an inbox.",
+		Description: "Let an agent receive conversations from an inbox. Additive and reversible (remove_inbox_member), so it needs no confirm.",
 	}, func(ctx context.Context, in inboxMemberInput) (any, error) {
 		p, err := inboxPath(in.InboxType, in.InboxID)
 		if err != nil {

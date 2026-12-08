@@ -127,6 +127,15 @@ func withSecretNotice(raw json.RawMessage, err error) (any, error) {
 
 func isEngineRef(v string) bool { return v == erghiAIRef || uuidPattern.MatchString(v) }
 
+// validate refuses a non-https address for the endpoints Erghi sends visitor
+// conversations to.
+func (s replyEngineSettings) validate() error {
+	if err := optionalHTTPS("url", s.URL); err != nil {
+		return err
+	}
+	return optionalHTTPS("baseUrl", s.BaseURL)
+}
+
 func registerReplyEngines(r *registry) {
 	const base = "/api/v1/reply-engines"
 	adminOnly := !r.hasAny(needAI)
@@ -164,6 +173,9 @@ func registerReplyEngines(r *registry) {
 		if err := requireConfirm(in.Confirm); err != nil {
 			return nil, err
 		}
+		if err := in.validate(); err != nil {
+			return nil, err
+		}
 		body := struct {
 			Name string `json:"name"`
 			Mode string `json:"mode"`
@@ -177,6 +189,9 @@ func registerReplyEngines(r *registry) {
 			"If widgets are bound to it the change reaches their visitors at once; a new address, queue or model endpoint sends their conversations there. Needs confirm=true.",
 	}, func(ctx context.Context, in updateReplyEngineInput) (any, error) {
 		if err := requireConfirm(in.Confirm); err != nil {
+			return nil, err
+		}
+		if err := in.validate(); err != nil {
 			return nil, err
 		}
 		p, err := pathID(base, "engineId", in.EngineID)

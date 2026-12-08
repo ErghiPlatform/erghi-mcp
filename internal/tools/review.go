@@ -181,12 +181,21 @@ func reviewChatSetup(ctx context.Context, r *registry) chatSetupReview {
 	if has(scopeWidgets) {
 		var widgets []map[string]any
 		if err := getJSON("/api/widgets", &widgets); err == nil {
-			rev.Setup["widgets"] = len(widgets)
-			if len(widgets) == 0 {
+			var site []map[string]any
+			for _, w := range widgets {
+				if channelOfWidget(w) == "" {
+					site = append(site, w)
+				}
+			}
+			rev.Setup["widgets"] = len(site)
+			if len(widgets)-len(site) > 0 {
+				rev.Setup["channelWidgets"] = len(widgets) - len(site)
+			}
+			if len(site) == 0 {
 				addF("medium", "widgets", "There is no chat widget, so visitors can't reach the assistant on the website.",
 					"create_widget with allowedDomains set to the site, then get_widget_embed_code.")
 			}
-			for _, w := range widgets {
+			for _, w := range site {
 				cfg, _ := w["configuration"].(map[string]any)
 				domains, _ := cfg["allowedDomains"].([]any)
 				if active, ok := w["isActive"].(bool); (!ok || active) && len(domains) == 0 {
@@ -332,4 +341,37 @@ func checkBindings(bindings []requestBinding, area string, addF func(sev, area, 
 				"Send secrets in a header instead.")
 		}
 	}
+}
+
+// Channel-widget markers, mirroring the API's own rule (WidgetPlanLimit.ChannelOf):
+// connecting a messaging channel creates a hidden widget whose slug is
+// "<channel>-<workspaceId>" (whatsapp, telegram, slack, email) or
+// "<channel>-<numeric Meta id>" (messenger, instagram). The widget list has no
+// channel field for keys, so the slug is the API's marker. It is matched
+// exactly, never by prefix, so a customer's own "email-support" site widget
+// still counts as a website widget. A "channel" field, if the API adds one to
+// this list, wins.
+var (
+	workspaceChannels = []string{"whatsapp", "telegram", "slack", "email"}
+	metaChannels      = []string{"messenger", "instagram"}
+)
+
+func channelOfWidget(w map[string]any) string {
+	if c, ok := w["channel"].(string); ok && c != "" {
+		return c
+	}
+	slug, _ := w["slug"].(string)
+	ws, _ := w["workspaceId"].(string)
+	for _, c := range workspaceChannels {
+		if ws != "" && strings.EqualFold(slug, c+"-"+ws) {
+			return c
+		}
+	}
+	for _, c := range metaChannels {
+		digits, ok := strings.CutPrefix(slug, c+"-")
+		if ok && digits != "" && strings.Trim(digits, "0123456789") == "" {
+			return c
+		}
+	}
+	return ""
 }

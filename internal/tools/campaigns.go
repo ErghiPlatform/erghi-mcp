@@ -194,6 +194,9 @@ func registerWebhooks(r *registry) {
 		if err := requireConfirm(in.Confirm); err != nil {
 			return nil, err
 		}
+		if err := requireHTTPS("url", in.URL); err != nil {
+			return nil, err
+		}
 		return r.api.Do(ctx, http.MethodPost, base, nil, map[string]any{
 			"url": in.URL, "description": in.Description, "eventTypes": in.EventTypes,
 		})
@@ -204,6 +207,9 @@ func registerWebhooks(r *registry) {
 	}, func(ctx context.Context, in updateWebhookInput) (any, error) {
 		if in.URL != nil {
 			if err := requireConfirm(in.Confirm); err != nil {
+				return nil, err
+			}
+			if err := requireHTTPS("url", *in.URL); err != nil {
 				return nil, err
 			}
 		}

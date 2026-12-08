@@ -6,7 +6,7 @@ It runs as a small Docker container (about 12 MB, distroless, non-root) and auth
 
 ## 1. Create an API key
 
-In the Erghi admin app, go to **Settings → Agent API keys → Create key**. Then:
+In the Erghi admin app, go to **Deploy → Agent API keys → + Create Key**. Then:
 
 - Pick only the scopes you need. You can't give a key a permission you don't have yourself.
 - Copy the client ID and secret. The secret is shown once.
@@ -25,7 +25,7 @@ In the Erghi admin app, go to **Settings → Agent API keys → Create key**. Th
 | `manage_inbox_settings` | How conversations are organised: labels, saved replies, teams, inbox members, assignment, business hours, SLA policies, automation rules, the satisfaction survey. Not conversations themselves. |
 | `manage_workforce` | The support floor: force an agent's status or sign them out, away reasons, routing skills and agent routing profiles, workforce and assignment settings, and the live board. Needs a server with workforce management. |
 | `moderate_social` | The social inbox: read comments and posts of connected Facebook Pages and Instagram accounts, hide or unhide, mark done, reply (publicly or privately). Settings of a connected account need `configure_ai`. Connecting an account is done in the dashboard. |
-| `view_insights` | Conversation insights (topics, sentiment, outcomes), support reports, workforce and social reports and satisfaction-survey answers (read-only). Create the key with the "View insights" scope in Agent keys; Free workspaces get a plan_upgrade_required error. |
+| `view_insights` | Conversation insights (topics, sentiment, outcomes), support reports, workforce and social reports and satisfaction-survey answers (read-only). Create the key with the "Read conversation insights" scope under Deploy → Agent API keys; Free workspaces get a plan_upgrade_required error. |
 
 The server only offers tools the key's scopes allow. The API checks every scope again on its own side.
 

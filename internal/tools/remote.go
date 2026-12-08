@@ -2,10 +2,12 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +25,35 @@ var remoteScopes = map[string][]string{
 	"get_conversation":     {"chat:read"},
 	"send_reply":           {"chat:write"},
 	"resolve_conversation": {"chat:write"},
+}
+
+// remoteChecks validate a hosted tool's arguments before they are forwarded.
+// The hosted list_conversations ignores a status it does not know and answers
+// with every conversation, so a typo would look like a working filter.
+var remoteChecks = map[string]func(args map[string]any) error{
+	"list_conversations": func(args map[string]any) error {
+		v, ok := args["status"]
+		if !ok || v == nil {
+			return nil
+		}
+		s, isString := v.(string)
+		if !isString {
+			return fmt.Errorf("status must be a string, one of %s", strings.Join(conversationStatuses, ", "))
+		}
+		canonical, err := enumValue("status", s, conversationStatuses)
+		if err != nil {
+			return err
+		}
+		args["status"] = canonical
+		return nil
+	},
+}
+
+// remoteDescriptionFixes correct hosted descriptions that name values the API
+// does not have (it has no "escalated" status; the hand-off states are queued
+// and assigned).
+var remoteDescriptionFixes = map[string]string{
+	"open, queued, assigned, escalated, snoozed, closed": "open, queued (the inbox's Pending tab), assigned, snoozed, resolved, closed",
 }
 
 // Remote forwards calls to the MCP endpoint Erghi itself hosts at /api/mcp
@@ -73,9 +104,12 @@ func RegisterRemote(ctx context.Context, server *mcp.Server, api *erghi.Client, 
 		tool := &mcp.Tool{
 			Name:        t.Name,
 			Title:       t.Title,
-			Description: t.Description,
+			Description: fixRemoteDescription(t.Description),
 			InputSchema: t.InputSchema,
 			Annotations: t.Annotations,
+		}
+		if tool.InputSchema != nil {
+			tool.InputSchema = fixRemoteSchema(tool.InputSchema)
 		}
 		if tool.InputSchema == nil {
 			tool.InputSchema = map[string]any{"type": "object"}
@@ -86,11 +120,44 @@ func RegisterRemote(ctx context.Context, server *mcp.Server, api *erghi.Client, 
 			if raw := req.Params.Arguments; len(raw) > 0 && string(raw) != "null" {
 				args = raw
 			}
+			if check := remoteChecks[name]; check != nil {
+				m := map[string]any{}
+				if raw := req.Params.Arguments; len(raw) > 0 && string(raw) != "null" {
+					if err := json.Unmarshal(raw, &m); err != nil {
+						return errorResult(fmt.Errorf("arguments must be an object: %w", err)), nil
+					}
+				}
+				if err := check(m); err != nil {
+					return errorResult(err), nil
+				}
+				args = m
+			}
 			return r.Call(ctx, name, args), nil
 		})
 		added = append(added, name)
 	}
 	return added, r
+}
+
+// fixRemoteSchema applies remoteDescriptionFixes to the parameter descriptions.
+func fixRemoteSchema(schema any) any {
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return schema
+	}
+	fixed := fixRemoteDescription(string(raw))
+	var out map[string]any
+	if json.Unmarshal([]byte(fixed), &out) != nil {
+		return schema
+	}
+	return out
+}
+
+func fixRemoteDescription(d string) string {
+	for from, to := range remoteDescriptionFixes {
+		d = strings.ReplaceAll(d, from, to)
+	}
+	return d
 }
 
 func (r *Remote) connect(ctx context.Context) (*mcp.ClientSession, error) {

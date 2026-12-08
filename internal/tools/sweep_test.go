@@ -1,0 +1,318 @@
+package tools
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var allScopes = []string{
+	"manage_inbox_settings", "manage_integrations", "manage_widgets", "manage_workspace_identity",
+	"view_insights", "chat:read", "configure_ai", "chat:write",
+}
+
+func TestRequireHTTPS(t *testing.T) {
+	for _, bad := range []string{"http://x.example", "ftp://x.example", "x.example", "https://", ""} {
+		if requireHTTPS("u", bad) == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if err := requireHTTPS("u", "https://api.example.com/v1"); err != nil {
+		t.Errorf("https refused: %v", err)
+	}
+}
+
+func TestPlainHTTPURLsAreRefusedBeforeSending(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	cases := map[string]map[string]any{
+		"create_webhook":               {"url": "http://hooks.example.com/x", "eventTypes": []any{"conversation.created"}, "confirm": true},
+		"update_webhook":               {"webhookId": uuidA, "url": "http://hooks.example.com/x", "confirm": true},
+		"connect_slack":                {"webhookUrl": "http://hooks.slack.com/x"},
+		"update_integration_base_url":  {"integrationId": uuidA, "baseUrl": "http://api.example.com"},
+		"add_integration_from_openapi": {"name": "x", "specContent": "{}", "baseUrl": "http://api.example.com"},
+	}
+	for tool, args := range cases {
+		res, text := h.call(t, tool, args)
+		if !res.IsError || !strings.Contains(text, "https") {
+			t.Errorf("%s: want https refusal, got error=%v %q", tool, res.IsError, text)
+		}
+	}
+	for _, c := range h.recorded() {
+		if c.method != http.MethodGet {
+			t.Errorf("a refused call still sent %s %s", c.method, c.path)
+		}
+	}
+}
+
+func TestChannelOfWidget(t *testing.T) {
+	ws := "9b2f0000-0000-0000-0000-000000000001"
+	cases := []struct {
+		w    map[string]any
+		want string
+	}{
+		{map[string]any{"slug": "whatsapp-" + ws, "workspaceId": ws}, "whatsapp"},
+		{map[string]any{"slug": "email-" + ws, "workspaceId": ws}, "email"},
+		{map[string]any{"slug": "instagram-17841400000000", "workspaceId": ws}, "instagram"},
+		{map[string]any{"slug": "messenger-123", "workspaceId": ws}, "messenger"},
+		{map[string]any{"slug": "whatsapp-other", "workspaceId": ws}, ""},
+		{map[string]any{"slug": "support-site", "workspaceId": ws}, ""},
+		{map[string]any{"slug": "x", "channel": "telegram"}, "telegram"},
+	}
+	for _, c := range cases {
+		if got := channelOfWidget(c.w); got != c.want {
+			t.Errorf("%v = %q, want %q", c.w, got, c.want)
+		}
+	}
+}
+
+func TestEnumValue(t *testing.T) {
+	if v, err := enumValue("status", " Queued ", conversationStatuses); err != nil || v != "queued" {
+		t.Errorf("got %q %v", v, err)
+	}
+	if v, err := enumValue("status", "", conversationStatuses); err != nil || v != "" {
+		t.Errorf("empty: %q %v", v, err)
+	}
+	_, err := enumValue("status", "escalated", conversationStatuses)
+	if err == nil || !strings.Contains(err.Error(), "queued") {
+		t.Errorf("want error listing real values, got %v", err)
+	}
+}
+
+func TestReportAndInsightFiltersAreValidated(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	bad := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"get_report_summary", map[string]any{"responder": "robot"}},
+		{"get_report_breakdown", map[string]any{"groupBy": "planet"}},
+		{"get_report_breakdown", map[string]any{}},
+		{"get_insights_summary", map[string]any{"sentiment": "angry"}},
+		{"list_insight_conversations", map[string]any{"outcome": "won"}},
+	}
+	for _, c := range bad {
+		if res, _ := h.call(t, c.tool, c.args); !res.IsError {
+			t.Errorf("%s %v accepted", c.tool, c.args)
+		}
+	}
+	if n := len(h.recorded()); n != 0 {
+		t.Errorf("invalid filters sent %d requests", n)
+	}
+	if res, text := h.call(t, "get_report_summary", map[string]any{"responder": "AI"}); res.IsError {
+		t.Fatalf("valid responder refused: %s", text)
+	}
+	if c := h.recorded(); len(c) != 1 || !strings.Contains(c[0].path, "responder=ai") {
+		t.Errorf("calls = %v", c)
+	}
+}
+
+func TestReportDescriptionsDoNotPromiseMissingFields(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	res, err := h.session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name != "get_report_summary" {
+			continue
+		}
+		d := tool.Description
+		for _, want := range []string{"conversationsCreated", "csatResponseRate", "does NOT return"} {
+			if !strings.Contains(d, want) {
+				t.Errorf("description lacks %q", want)
+			}
+		}
+		if strings.Contains(d, "each with the previous period") {
+			t.Error("still promises a previous period")
+		}
+		return
+	}
+	t.Fatal("get_report_summary missing")
+}
+
+func TestSetCustomDomainDoesNotImplyOwnership(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	res, _ := h.session.ListTools(t.Context(), nil)
+	for _, tool := range res.Tools {
+		if tool.Name == "set_custom_domain" || tool.Name == "verify_custom_domain" {
+			d := strings.ToLower(tool.Description)
+			if !(strings.Contains(d, "does not prove") || strings.Contains(d, "not proof of ownership")) {
+				t.Errorf("%s description must say it does not prove: %q", tool.Name, tool.Description)
+			}
+		}
+	}
+}
+
+func TestCreateAwayReasonDescription(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	res, _ := h.session.ListTools(t.Context(), nil)
+	for _, tool := range res.Tools {
+		if tool.Name == "create_away_reason" && !strings.Contains(tool.Description, "reason_name_taken") {
+			t.Errorf("description: %q", tool.Description)
+		}
+	}
+}
+
+func TestUploadLogoNeedsConfirmOnlyWhenReplacing(t *testing.T) {
+	dir := t.TempDir()
+	png := filepath.Join(dir, "logo.png")
+	if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\nxx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		branding string
+		confirm  bool
+		wantErr  bool
+	}{
+		{`{"logoUrl":"https://cdn/x.png"}`, false, true},
+		{`{"logoUrl":"https://cdn/x.png"}`, true, false},
+		{`{"logoUrl":""}`, false, false},
+		{`{}`, false, false},
+	} {
+		h := newHarness(t, Options{Scopes: allScopes, LocalFiles: true})
+		h.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.URL.Path == "/api/v1/branding" && r.Method == http.MethodGet {
+				_, _ = w.Write([]byte(c.branding))
+				return true
+			}
+			return false
+		}
+		res, text := h.call(t, "upload_logo", map[string]any{"path": png, "confirm": c.confirm})
+		if res.IsError != c.wantErr {
+			t.Errorf("branding=%s confirm=%v: error=%v %s", c.branding, c.confirm, res.IsError, text)
+		}
+		posted := false
+		for _, r := range h.recorded() {
+			posted = posted || r.method == http.MethodPost
+		}
+		if posted == c.wantErr {
+			t.Errorf("branding=%s confirm=%v: posted=%v", c.branding, c.confirm, posted)
+		}
+	}
+}
+
+func TestRemoteListConversationsStatusCheck(t *testing.T) {
+	check := remoteChecks["list_conversations"]
+	args := map[string]any{"status": " Queued"}
+	if err := check(args); err != nil || args["status"] != "queued" {
+		t.Errorf("%v %v", err, args)
+	}
+	if err := check(map[string]any{"status": "escalated"}); err == nil {
+		t.Error("escalated accepted")
+	}
+	if err := check(map[string]any{"status": 3}); err == nil {
+		t.Error("non-string accepted")
+	}
+	if err := check(map[string]any{}); err != nil {
+		t.Errorf("no status: %v", err)
+	}
+	if got := fixRemoteDescription("x open, queued, assigned, escalated, snoozed, closed y"); strings.Contains(got, "escalated") {
+		t.Errorf("description not fixed: %q", got)
+	}
+}
+
+func TestPortalToolsFollowTheirScope(t *testing.T) {
+	groups := map[string][]string{
+		"configure_ai":          {"list_help_articles", "create_help_article", "publish_help_article", "delete_help_article"},
+		"manage_inbox_settings": {"create_whatsapp_template", "submit_whatsapp_template", "get_auto_labels", "set_auto_labels"},
+		"view_insights":         {"get_savings_summary", "get_savings_settings", "export_report_csv", "export_insights_csv"},
+	}
+	for scope, tools := range groups {
+		names := newHarness(t, Options{Scopes: []string{scope}}).toolNames(t)
+		for _, n := range tools {
+			if !slices.Contains(names, n) {
+				t.Errorf("%s missing with %s", n, scope)
+			}
+		}
+		for other, ots := range groups {
+			if other == scope {
+				continue
+			}
+			for _, n := range ots {
+				if slices.Contains(names, n) && !(scope == "manage_inbox_settings" && n == "list_whatsapp_templates") {
+					t.Errorf("%s offered with only %s", n, scope)
+				}
+			}
+		}
+	}
+	ro := newHarness(t, Options{Scopes: allScopes, ReadOnly: true}).toolNames(t)
+	for _, n := range []string{"create_help_article", "delete_help_article", "set_auto_labels", "create_whatsapp_template"} {
+		if slices.Contains(ro, n) {
+			t.Errorf("%s offered read-only", n)
+		}
+	}
+	if !slices.Contains(ro, "list_help_articles") || !slices.Contains(ro, "export_report_csv") {
+		t.Error("read-only lost the new reads")
+	}
+	if slices.Contains(newHarness(t, Options{Scopes: allScopes}).toolNames(t), "update_savings_settings") {
+		t.Error("savings settings must stay human-only")
+	}
+}
+
+func TestPortalConfirmRules(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	for tool, args := range map[string]map[string]any{
+		"delete_help_article":      {"articleId": uuidA},
+		"unpublish_help_article":   {"articleId": uuidA},
+		"delete_whatsapp_template": {"templateId": uuidA},
+		"submit_whatsapp_template": {"templateId": uuidA},
+		"set_auto_labels":          {"rules": []any{}},
+	} {
+		if res, _ := h.call(t, tool, args); !res.IsError {
+			t.Errorf("%s ran without confirm", tool)
+		}
+	}
+	if n := len(h.recorded()); n != 0 {
+		t.Errorf("unconfirmed calls sent %d requests", n)
+	}
+	// Additive and read-back-able writes need none.
+	if res, text := h.call(t, "create_help_article", map[string]any{"title": "Refunds", "locale": "en"}); res.IsError {
+		t.Errorf("create refused: %s", text)
+	}
+}
+
+func TestUpdateHelpArticleKeepsOtherFields(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	h.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, uuidA) {
+			_, _ = w.Write([]byte(`{"title":"Old","locale":"en","slug":"old","category":"Billing","body":"Body"}`))
+			return true
+		}
+		return false
+	}
+	if res, text := h.call(t, "update_help_article", map[string]any{"articleId": uuidA, "title": "New"}); res.IsError {
+		t.Fatal(text)
+	}
+	var put recorded
+	for _, c := range h.recorded() {
+		if c.method == http.MethodPut {
+			put = c
+		}
+	}
+	for _, want := range []string{`"title":"New"`, `"slug":"old"`, `"body":"Body"`, `"category":"Billing"`, `"locale":"en"`} {
+		if !strings.Contains(put.body, want) {
+			t.Errorf("PUT body %s lacks %s", put.body, want)
+		}
+	}
+}
+
+func TestCSVExportsDropTheByteOrderMark(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	h.override = func(w http.ResponseWriter, r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "export.csv") {
+			_, _ = w.Write([]byte("\xef\xbb\xbfa,b\r\n1,2\r\n"))
+			return true
+		}
+		return false
+	}
+	res, text := h.call(t, "export_report_csv", map[string]any{"kind": "csat"})
+	if res.IsError || strings.HasPrefix(text, "\xef\xbb\xbf") || !strings.Contains(text, "a,b") {
+		t.Errorf("error=%v text=%q", res.IsError, text)
+	}
+	if res, _ := h.call(t, "export_report_csv", map[string]any{"kind": "nonsense"}); !res.IsError {
+		t.Error("bad kind accepted")
+	}
+}

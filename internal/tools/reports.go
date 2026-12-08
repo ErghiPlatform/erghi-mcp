@@ -24,8 +24,8 @@ type reportFilter struct {
 	To        string `json:"to,omitempty" jsonschema:"End date, YYYY-MM-DD or ISO 8601 (default: now)"`
 	TimeZone  string `json:"timeZone,omitempty" jsonschema:"IANA time zone the days are counted in, e.g. Africa/Cairo (default UTC)"`
 	Responder string `json:"responder,omitempty" jsonschema:"all (default), ai or human: only replies by the AI or by humans count towards first-response, reply and resolution times; the created count and CSAT ignore it"`
-	AgentID   string `json:"agentId,omitempty" jsonschema:"Only conversations (and CSAT answers) of this team member, a workspace member id"`
-	TeamID    string `json:"teamId,omitempty" jsonschema:"Only conversations (and CSAT answers) of this team, a team id of this workspace"`
+	AgentID   string `json:"agentId,omitempty" jsonschema:"Only conversations (and CSAT answers) currently owned by (assigned to) this team member, a workspace member id. This is the current assignment, not who handled the conversation: reassigning moves its history to the new owner"`
+	TeamID    string `json:"teamId,omitempty" jsonschema:"Only conversations (and CSAT answers) currently in this team (the conversation's current team), a team id of this workspace"`
 	WidgetID  string `json:"widgetId,omitempty" jsonschema:"Only conversations of this widget, a widget id. Not taken by list_csat_responses"`
 	Channel   string `json:"channel,omitempty" jsonschema:"Only this channel: web (the widget), whatsapp, email, telegram, instagram, facebook... Not taken by list_csat_responses"`
 }
@@ -87,12 +87,12 @@ func registerReports(r *registry) {
 		Name: "get_report_summary",
 		Description: "Support report totals for a date range: conversationsCreated, resolved, median and average first-response time (medianFrtSeconds, avgFrtSeconds), " +
 			"average resolution time and reply time (avgResolutionSeconds, avgReplySeconds), the same four measured in business hours only (*BusinessSeconds), " +
-			"and CSAT (csatAvg, csatResponseRate, csatCount). Also: resolvedByAi (resolved or closed with an AI reply, no person's message and no hand-off) and resolvedByHuman; " +
-			"handoffs (conversations handed to a person in the range); SLA results (slaMet, slaBreached, and slaFirstResponseMet, slaFirstResponseBreached); " +
+			"and CSAT (csatAvg, csatResponseRate, csatCount). Also: resolved counts distinct conversations with a resolution in the range; resolvedByAi (resolved or closed with an AI reply, no person's message and no hand-off) and resolvedByHuman (everything else resolved, so resolvedByAi + resolvedByHuman = resolved; it means resolved without AI alone, not necessarily by a person, and the CSV calls it \"Resolved without AI\"); " +
+			"handoffs (conversations escalated or queued for a person in the range); SLA results (slaMet, slaBreached, and slaFirstResponseMet, slaFirstResponseBreached); " +
 			"first response split by who answered (firstResponsesHuman, firstResponsesAi, medianFrtHumanSeconds, avgFrtHumanSeconds, medianFrtAiSeconds, avgFrtAiSeconds); " +
 			"and previousPeriod, the same figures for the same-length range just before (with its from and to). " +
 			"All times are in seconds and null when there is no data. Conversations with no messages are not counted. " +
-			"Filter by agentId, teamId, widgetId or channel; responder=ai or human limits the times to one kind of reply. Needs view_insights.",
+			"Filter by agentId or teamId (the conversation's current owner, not who handled it), widgetId or channel; responder=ai or human limits the times to one kind of reply. Needs view_insights.",
 	}, func(ctx context.Context, in reportFilter) (any, error) {
 		q, err := in.query()
 		if err != nil {
@@ -112,7 +112,7 @@ func registerReports(r *registry) {
 	})
 	add(r, read, needInsights, &mcp.Tool{
 		Name:        "get_report_breakdown",
-		Description: "One row per agent, team, channel, widget or label for a date range, each with id, name, conversations, resolved, medianFrtSeconds, avgFrtSeconds, avgResolutionSeconds, avgReplySeconds, csatAvg and csatCount (no business-hours variants, SLA or hand-off numbers). By agent or team there is also an unassigned row (id \"unassigned\"): AI-only and unowned conversations, so the rows add up to the total. Rows are limited to the agents and teams the key may see. A conversation with several labels counts under each of them. Takes the same filters as get_report_summary.",
+		Description: "One row per agent, team, channel, widget or label for a date range, each with id, name, conversations (created in the range), resolved (resolved in the range), medianFrtSeconds, avgFrtSeconds, avgResolutionSeconds, avgReplySeconds, csatAvg and csatCount (no business-hours variants, SLA or hand-off numbers). By agent or team there is also an unassigned row (id \"unassigned\"): AI-only and unowned conversations, so the rows add up to the summary's created and resolved counts (except widget, where conversations with no widget are left out, and label, where a conversation with several labels appears under each). By agent or team a conversation is grouped under its current owner. Rows are limited to the agents and teams the key may see. Takes the same filters as get_report_summary.",
 	}, func(ctx context.Context, in breakdownInput) (any, error) {
 		q, err := in.query()
 		if err != nil {

@@ -787,8 +787,8 @@ func registerAudit(r *registry) {
 // insightFilter mirrors the filters of GET /api/v1/insights/*. The API validates
 // the values and answers 400 invalid_filter for a bad one.
 type insightFilter struct {
-	From          string   `json:"from,omitempty" jsonschema:"Only conversations classified at or after this time (ISO 8601, e.g. 2026-11-01T00:00:00Z)"`
-	To            string   `json:"to,omitempty" jsonschema:"Only conversations classified before this time (ISO 8601). Must not be earlier than from"`
+	From          string   `json:"from,omitempty" jsonschema:"Only conversations classified at or after this time (ISO 8601, e.g. 2026-11-01T00:00:00Z). A date without a time, e.g. 2026-11-01, is the start of that UTC day"`
+	To            string   `json:"to,omitempty" jsonschema:"Only conversations classified before this time (ISO 8601). A date without a time, e.g. 2026-11-30, covers that whole UTC day. Must not be earlier than from"`
 	Channel       string   `json:"channel,omitempty" jsonschema:"Conversation channel, e.g. widget, telegram, slack, whatsapp"`
 	Category      string   `json:"category,omitempty" jsonschema:"Exact category label, as returned in the summary"`
 	Topic         string   `json:"topic,omitempty" jsonschema:"Exact topic label, as returned in the summary"`

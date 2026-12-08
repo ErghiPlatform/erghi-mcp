@@ -417,7 +417,7 @@ const rowCapNote = " The API stops this export at 10,000 rows (newest first)."
 func registerExports(r *registry) {
 	add(r, read, needInsights, &mcp.Tool{
 		Name: "export_report_csv",
-		Description: "The Reports page's CSV for a date range: the summary, the first-response distribution, a breakdown (set groupBy) or the satisfaction answers (kind=csat, which also takes rating). Every kind takes the same filters as get_report_summary. " +
+		Description: "The Reports page's CSV for a date range: the summary, the first-response distribution, a breakdown (set groupBy) or the satisfaction answers (kind=csat, which also takes rating). Every kind takes the same filters as get_report_summary (agentId and teamId select the conversation's current owner). In the summary CSV, resolvedByHuman is labelled \"Resolved without AI\" and handoffs \"Handed off to a person\". " +
 			"kind=csat stops at 10,000 answers (newest first); the answer starts with a NOTE line when more matched." + exportNote,
 	}, func(ctx context.Context, in reportExportInput) (any, error) {
 		kind, err := enumValue("kind", in.Kind, reportExportKinds)

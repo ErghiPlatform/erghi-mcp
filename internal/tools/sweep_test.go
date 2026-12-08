@@ -449,3 +449,33 @@ func TestReportFiltersFollowTheEndpoint(t *testing.T) {
 		t.Errorf("csat refused agentId/teamId: %s", text)
 	}
 }
+
+func TestCSVExportsReportTruncationAndSize(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	h.override = func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/v1/reports/export.csv":
+			w.Header().Set("X-Truncated", "true")
+			_, _ = w.Write([]byte("\xef\xbb\xbfa,b\r\n1,2\r\n"))
+			return true
+		case "/api/v1/insights/export.csv":
+			_, _ = w.Write([]byte(strings.Repeat("x", 1<<20+10)))
+			return true
+		}
+		return false
+	}
+	res, text := h.call(t, "export_report_csv", map[string]any{"kind": "csat"})
+	if res.IsError || !strings.HasPrefix(text, "NOTE:") || !strings.Contains(text, "10,000") || !strings.Contains(text, "a,b") {
+		t.Errorf("truncated export: error=%v %q", res.IsError, text)
+	}
+	res, text = h.call(t, "export_insights_csv", map[string]any{})
+	if !res.IsError || !strings.Contains(text, "date range") {
+		t.Errorf("oversized export: error=%v %q", res.IsError, text)
+	}
+	names, _ := h.session.ListTools(t.Context(), nil)
+	for _, tool := range names.Tools {
+		if (tool.Name == "export_report_csv" || tool.Name == "export_insights_csv") && !strings.Contains(tool.Description, "10,000") {
+			t.Errorf("%s description doesn't mention the row cap", tool.Name)
+		}
+	}
+}

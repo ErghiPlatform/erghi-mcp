@@ -529,3 +529,49 @@ func TestOutcomeIgnoresUnderscoresAndCase(t *testing.T) {
 		t.Errorf("calls = %v", c)
 	}
 }
+
+// The new portal tools send the verb, path and body the API expects.
+func TestPortalToolsSendTheRightRequest(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	help := "/api/v1/help-centre/articles"
+	wa := "/api/v1/channels/whatsapp/templates"
+	cases := []struct {
+		tool         string
+		args         map[string]any
+		method, path string
+		bodyHas      []string
+	}{
+		{"create_help_article", map[string]any{"title": "Refunds", "locale": "en", "body": "# Refunds"}, "POST", help,
+			[]string{`"title":"Refunds"`, `"locale":"en"`, `"body":"# Refunds"`}},
+		{"publish_help_article", map[string]any{"articleId": uuidA, "confirm": true}, "POST", help + "/" + uuidA + "/publish", nil},
+		{"dismiss_help_article_sync", map[string]any{"articleId": uuidA, "confirm": true}, "POST", help + "/" + uuidA + "/sync/dismiss", nil},
+		{"create_whatsapp_template", map[string]any{"name": "order_update", "language": "en", "category": " Utility ", "body": "Hi {{1}}"}, "POST", wa,
+			[]string{`"category":"utility"`, `"name":"order_update"`}},
+		{"submit_whatsapp_template", map[string]any{"templateId": uuidA, "confirm": true}, "POST", wa + "/" + uuidA + "/submit", nil},
+		{"delete_whatsapp_template", map[string]any{"templateId": uuidA, "keepOnMeta": true, "confirm": true}, "DELETE", wa + "/" + uuidA + "?keepOnMeta=true", nil},
+		{"get_savings_summary", map[string]any{"period": "Previous"}, "GET", "/api/v1/savings/summary?period=previous", nil},
+		{"set_auto_labels", map[string]any{"rules": []any{map[string]any{"category": "billing", "labelId": uuidB}}}, "PUT", "/api/v1/insights/auto-labels",
+			[]string{`"rules":[{"category":"billing","labelId":"` + uuidB + `"}]`}},
+	}
+	for _, c := range cases {
+		before := len(h.recorded())
+		if res, text := h.call(t, c.tool, c.args); res.IsError {
+			t.Errorf("%s: %s", c.tool, text)
+			continue
+		}
+		calls := h.recorded()[before:]
+		if len(calls) == 0 {
+			t.Errorf("%s sent nothing", c.tool)
+			continue
+		}
+		got := calls[len(calls)-1]
+		if got.method != c.method || got.path != c.path {
+			t.Errorf("%s: %s %s, want %s %s", c.tool, got.method, got.path, c.method, c.path)
+		}
+		for _, s := range c.bodyHas {
+			if !strings.Contains(got.body, s) {
+				t.Errorf("%s: body %s lacks %s", c.tool, got.body, s)
+			}
+		}
+	}
+}

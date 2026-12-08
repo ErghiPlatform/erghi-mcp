@@ -126,7 +126,7 @@ func registerAI(r *registry) {
 	})
 	add(r, read, needAI, &mcp.Tool{
 		Name:        "get_ai_cost_usage",
-		Description: "AI spend for the workspace over a recent window: calls, tokens and cost, plus caching savings. promptCacheHitRate is the share of input tokens the provider served from its cache; cacheHitRate is the share of replies answered from Erghi's own response cache. savedCostUsd is the total saved by both, and costWithoutSavingsUsd is what the spend would have been without them.",
+		Description: "AI spend for the workspace over a recent window: replies (AI replies tracked; totalCalls is the same number under its old name, not model calls), tokens and cost, plus caching savings. promptCacheHitRate is the share of input tokens the provider served from its cache; cacheHitRate is the share of replies answered from Erghi's own response cache. savedCostUsd is the total saved by both, and costWithoutSavingsUsd is what the spend would have been without them.",
 	}, func(ctx context.Context, in costUsageInput) (any, error) {
 		days := in.SinceDays
 		if days <= 0 {

@@ -120,13 +120,11 @@ func TestReportDescriptionsDoNotPromiseMissingFields(t *testing.T) {
 			continue
 		}
 		d := tool.Description
-		for _, want := range []string{"conversationsCreated", "csatResponseRate", "does NOT return"} {
+		for _, want := range []string{"conversationsCreated", "csatResponseRate", "resolvedByAi", "resolvedByHuman", "handoffs",
+			"slaMet", "slaBreached", "medianFrtHumanSeconds", "medianFrtAiSeconds", "previousPeriod"} {
 			if !strings.Contains(d, want) {
 				t.Errorf("description lacks %q", want)
 			}
-		}
-		if strings.Contains(d, "each with the previous period") {
-			t.Error("still promises a previous period")
 		}
 		return
 	}
@@ -400,5 +398,54 @@ func TestKnowledgeUploadAllowListMatchesBackend(t *testing.T) {
 		if _, err := localFile(p, "file", knowledgeExtensions, maxKnowledgeBytes); err == nil {
 			t.Errorf("%s accepted", n)
 		}
+	}
+}
+
+func TestReportFiltersFollowTheEndpoint(t *testing.T) {
+	h := newHarness(t, Options{Scopes: allScopes})
+	all := map[string]any{"agentId": uuidA, "teamId": uuidB, "widgetId": uuidA, "channel": " WhatsApp "}
+	for _, tool := range []string{"get_report_summary", "get_first_response_distribution"} {
+		before := len(h.recorded())
+		if res, text := h.call(t, tool, all); res.IsError {
+			t.Fatalf("%s refused the filters: %s", tool, text)
+		}
+		got := h.recorded()[before:]
+		for _, want := range []string{"agentId=" + uuidA, "teamId=" + uuidB, "widgetId=" + uuidA, "channel=whatsapp"} {
+			if len(got) != 1 || !strings.Contains(got[0].path, want) {
+				t.Errorf("%s: calls %v lack %s", tool, got, want)
+			}
+		}
+	}
+	withGroup := map[string]any{"groupBy": "agent", "widgetId": uuidA, "channel": "web"}
+	if res, text := h.call(t, "get_report_breakdown", withGroup); res.IsError {
+		t.Errorf("breakdown refused widgetId/channel: %s", text)
+	}
+	if res, text := h.call(t, "export_report_csv", map[string]any{"kind": "distribution", "teamId": uuidB, "channel": "email"}); res.IsError {
+		t.Errorf("export refused filters: %s", text)
+	}
+
+	// csat/responses ignores widgetId and channel, so they are refused before sending.
+	before := len(h.recorded())
+	for _, args := range []map[string]any{{"widgetId": uuidA}, {"channel": "web"}} {
+		res, text := h.call(t, "list_csat_responses", args)
+		if !res.IsError || !strings.Contains(text, "widgetId or channel") {
+			t.Errorf("list_csat_responses %v: error=%v %s", args, res.IsError, text)
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		"get_report_summary":              {"widgetId": "../billing"},
+		"get_report_breakdown":            {"groupBy": "team", "channel": "web widget"},
+		"export_report_csv":               {"channel": "x&y=1"},
+		"get_first_response_distribution": {"agentId": "me"},
+	} {
+		if res, _ := h.call(t, tool, args); !res.IsError {
+			t.Errorf("%s %v accepted", tool, args)
+		}
+	}
+	if n := len(h.recorded()) - before; n != 0 {
+		t.Errorf("refused filters sent %d requests", n)
+	}
+	if res, text := h.call(t, "list_csat_responses", map[string]any{"agentId": uuidA, "teamId": uuidB}); res.IsError {
+		t.Errorf("csat refused agentId/teamId: %s", text)
 	}
 }

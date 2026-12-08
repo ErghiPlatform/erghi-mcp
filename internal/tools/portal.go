@@ -398,13 +398,13 @@ const exportNote = " The answer is CSV text, up to 1 MB. Rows can hold personal 
 func registerExports(r *registry) {
 	add(r, read, needInsights, &mcp.Tool{
 		Name:        "export_report_csv",
-		Description: "The Reports page's CSV for a date range: the summary, the first-response distribution, a breakdown (set groupBy) or the satisfaction answers." + exportNote,
+		Description: "The Reports page's CSV for a date range: the summary, the first-response distribution, a breakdown (set groupBy) or the satisfaction answers (kind=csat, which also takes rating). Every kind takes the same filters as get_report_summary." + exportNote,
 	}, func(ctx context.Context, in reportExportInput) (any, error) {
-		q, err := in.query()
+		kind, err := enumValue("kind", in.Kind, reportExportKinds)
 		if err != nil {
 			return nil, err
 		}
-		kind, err := enumValue("kind", in.Kind, reportExportKinds)
+		q, err := in.query()
 		if err != nil {
 			return nil, err
 		}

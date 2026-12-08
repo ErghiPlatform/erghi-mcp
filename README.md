@@ -139,7 +139,7 @@ Clients that don't support MCP prompts can paste the example prompts from [docs/
 | CSV exports | `export_report_csv`, `export_agent_status_report_csv`, `export_agent_performance_report_csv`, `export_social_report_csv`, `export_insights_csv` (`view_insights`; workforce and insights exports need a plan that includes them) |
 | Automatic labels | `get_auto_labels`, `set_auto_labels` (`manage_inbox_settings`; plan-gated, otherwise `plan_upgrade_required`) |
 | Audit | `list_audit_logs` |
-| Insights and reports | `get_insights_summary`, `list_insight_conversations`, `get_report_summary`, `get_first_response_distribution`, `get_report_breakdown`, `list_csat_responses` (need the `view_insights` scope) |
+| Insights and reports | `get_insights_summary`, `list_insight_conversations`, `get_report_summary`, `get_first_response_distribution`, `get_report_breakdown`, `list_csat_responses` (need the `view_insights` scope). The report tools and `export_report_csv` filter by `agentId`, `teamId`, `widgetId` and `channel`; `list_csat_responses` takes `agentId` and `teamId` only and refuses the other two |
 | Conversations | `list_conversations`, `get_conversation`, `send_reply`, `resolve_conversation`, `get_billing_plans` (forwarded from Erghi's hosted MCP endpoint), `list_conversation_messages` |
 | Working conversations | Read (`chat:read`): `get_agent_inbox_options`, `list_conversation_notes`, `list_labels_on_conversation`. Act (`chat:write`): `add_conversation_note`, `add_label_to_conversation`, `remove_label_from_conversation`, `assign_conversation`, `unassign_conversation`, `snooze_conversation`, `unsnooze_conversation`, `set_conversation_priority`, `set_conversation_team`, `reopen_conversation`, `bulk_update_conversations`, `apply_macro`, `run_reply_copilot` |
 | Contacts | `list_contacts`, `get_contact` (`contacts:read`), `update_contact` (`contacts:write`) |
@@ -227,7 +227,9 @@ go build ./cmd/erghi-mcp
 docker build -t erghi-mcp .
 ```
 
-Releases: pushing a `vX.Y.Z` tag publishes `ghcr.io/erghiplatform/erghi-mcp` for amd64 and arm64.
+Releases: pushing a `vX.Y.Z` tag publishes `ghcr.io/erghiplatform/erghi-mcp` for amd64 and arm64. See [CHANGELOG.md](CHANGELOG.md).
+
+**Release order:** the next release must be tagged only after the Erghi backend with the reports fixes (agent, team, widget and channel filters on every report, and the new summary fields) is deployed. An older API ignores those filters on the reports, so the answers would look filtered and cover everything.
 
 ## License
 

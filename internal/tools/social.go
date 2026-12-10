@@ -206,7 +206,7 @@ func registerSocialConnections(r *registry) {
 	})
 	add(r, read, needAI, &mcp.Tool{
 		Name:        "get_social_disconnect_preview",
-		Description: "What disconnecting a connected account would affect: how many conversations of its channel type are still open. Read-only; disconnecting is done in the Erghi dashboard.",
+		Description: "What disconnecting a connected account would affect: how many conversations of its channel type are still open. Read-only; show it to the user before disconnect_social_connection.",
 	}, func(ctx context.Context, in connectionInput) (any, error) {
 		p, err := pathID(metaBase, "connectionId", in.ConnectionID)
 		if err != nil {
@@ -214,6 +214,26 @@ func registerSocialConnections(r *registry) {
 		}
 		return r.callSocial(ctx, http.MethodGet, p+"/disconnect-preview", nil, nil)
 	})
+	add(r, destructive, needAI, &mcp.Tool{
+		Name: "disconnect_social_connection",
+		Description: "Disconnect a connected Facebook Page (messenger) or Instagram account: Erghi stops receiving and answering its DMs and comments, deletes the stored Meta access token, " +
+			"and unsubscribes the Page when no other connection uses it. Conversations stay in the inbox. It can't be undone here: reconnecting needs a person to sign in with Meta in the Erghi dashboard. " +
+			"Call get_social_disconnect_preview first and show the user what it affects. Needs confirm=true.",
+	}, func(ctx context.Context, in disconnectSocialInput) (any, error) {
+		if err := requireConfirm(in.Confirm); err != nil {
+			return nil, err
+		}
+		p, err := pathID(metaBase, "connectionId", in.ConnectionID)
+		if err != nil {
+			return nil, err
+		}
+		return r.callSocial(ctx, http.MethodDelete, p, nil, nil)
+	})
+}
+
+type disconnectSocialInput struct {
+	connectionInput
+	Confirm bool `json:"confirm" jsonschema:"Must be true. Only set it after the user has explicitly agreed to disconnect this account."`
 }
 
 func registerSocialComments(r *registry) {

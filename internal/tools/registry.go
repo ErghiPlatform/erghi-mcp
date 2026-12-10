@@ -32,7 +32,10 @@ type Options struct {
 	// Only for the stdio transport, where the server runs as the user next to
 	// their files; over HTTP a path would name a file on the server.
 	LocalFiles bool
-	Logger     *slog.Logger
+	// HelpDocsURL is the public Erghi documentation site the help tools read
+	// (default https://docs.erghi.ai). Tests point it at a local server.
+	HelpDocsURL string
+	Logger      *slog.Logger
 }
 
 type kind int
@@ -79,6 +82,7 @@ func Register(server *mcp.Server, api *erghi.Client, opts Options) []string {
 	registerWorkforce(r)
 	registerSocial(r)
 	registerPortal(r)
+	registerHelpDocs(r)
 	return r.added
 }
 
@@ -114,10 +118,13 @@ func add[In any](r *registry, k kind, scopes []string, t *mcp.Tool, h func(conte
 	}
 	readOnly := k == read
 	isDestructive := k == destructive
+	// Tools reach only the workspace's Erghi API unless they say otherwise
+	// (the help-docs tools read the public documentation site).
+	openWorld := t.Annotations != nil && t.Annotations.OpenWorldHint != nil && *t.Annotations.OpenWorldHint
 	t.Annotations = &mcp.ToolAnnotations{
 		ReadOnlyHint:    readOnly,
 		DestructiveHint: &isDestructive,
-		OpenWorldHint:   boolPtr(false),
+		OpenWorldHint:   boolPtr(openWorld),
 	}
 	mcp.AddTool(r.server, t, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		out, err := h(ctx, in)

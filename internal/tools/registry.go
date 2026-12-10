@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -164,10 +165,35 @@ func jsonResult(v any) *mcp.CallToolResult {
 func errorResult(err error) *mcp.CallToolResult {
 	msg := err.Error()
 	var apiErr *erghi.APIError
-	if errors.As(err, &apiErr) && apiErr.Status == 403 {
-		msg += " — the API key may be missing the scope this action needs; ask the user to create a key with it in the Erghi admin app (Deploy → Agent API keys)."
+	if errors.As(err, &apiErr) {
+		msg += apiErrorHint(apiErr)
 	}
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
+}
+
+// scopeCodes are the 403 codes that mean the key lacks a scope. "" covers
+// older servers, which sent many 403s with no code.
+var scopeCodes = map[string]bool{
+	"": true, "forbidden": true, "scope_required": true, "insufficient_scope": true,
+	"all_conversations_required": true, "configure_ai_required": true,
+	"contacts_read_required": true, "manage_inbox_settings_required": true,
+}
+
+// apiErrorHint adds what to do about an API error, chosen by its code.
+func apiErrorHint(e *erghi.APIError) string {
+	switch {
+	case e.Status == http.StatusForbidden && scopeCodes[e.Code]:
+		scope := "the scope this action needs"
+		if s := e.Detail("requiredScope"); s != "" {
+			scope = "the " + s + " scope"
+		}
+		return " — the API key may be missing " + scope + "; ask the user to create a key with it in the Erghi admin app (Deploy → Agent API keys)."
+	case strings.HasPrefix(e.Code, "plan_") || e.Code == "copilot_plan_not_eligible":
+		return " — the workspace's plan doesn't include this; the owner can upgrade under Billing in the Erghi admin app."
+	case e.Status == http.StatusTooManyRequests && e.RetryAfter > 0:
+		return fmt.Sprintf(" — wait %d seconds before trying again.", e.RetryAfter)
+	}
+	return ""
 }
 
 func requireConfirm(confirm bool) error {

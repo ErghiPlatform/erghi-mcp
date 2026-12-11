@@ -26,3 +26,13 @@ ignored server-side, so a filtered answer would quietly cover the whole workspac
 - https refusals show only the scheme and host, never a path or query.
 - `get_setup_checklist` marks the dashboard's four steps with `onDashboard`.
 - README: running the container against a local API (`--network host`).
+- New `search_erghi_help` and `read_erghi_help_page`: search and read Erghi's public help
+  at docs.erghi.ai (Help, Product and Developers sections). Offered to every key (they
+  read public pages only), marked open-world, https only, no credentials sent, no
+  redirects off docs.erghi.ai, 1 MiB page cap, one-hour cache.
+- New `disconnect_social_connection` (`configure_ai`, needs `confirm=true`): disconnects a
+  Facebook or Instagram account. Call `get_social_disconnect_preview` first.
+- `docs/COVERAGE.md`: every API route an API key can call, its scope and the tool that
+  uses it (225 of 238), and why the other 13 are not exposed (Meta sign-in popups, the
+  reply-engine runtime, one legacy duplicate route).
+- A tool may now set `OpenWorldHint` itself; `add` no longer overwrites it.

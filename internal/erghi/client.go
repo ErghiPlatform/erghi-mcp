@@ -62,24 +62,6 @@ type TokenClaims struct {
 	ExpiresAt   int64    `json:"exp"`
 }
 
-// APIError is a non-2xx answer from the API.
-type APIError struct {
-	Status  int
-	Code    string
-	Message string
-}
-
-func (e *APIError) Error() string {
-	msg := e.Message
-	if msg == "" {
-		msg = http.StatusText(e.Status)
-	}
-	if e.Code != "" {
-		return fmt.Sprintf("erghi API %d (%s): %s", e.Status, e.Code, msg)
-	}
-	return fmt.Sprintf("erghi API %d: %s", e.Status, msg)
-}
-
 // New validates the configuration. It refuses plain-HTTP API URLs except for
 // loopback hosts, so a key is never sent in clear text over a network.
 func New(cfg Config) (*Client, error) {
@@ -153,7 +135,10 @@ func (c *Client) bearer(ctx context.Context, force bool) (string, error) {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode != http.StatusOK {
-		apiErr := parseError(resp.StatusCode, raw)
+		// This endpoint keeps RFC 6749: "error" is the OAuth code (invalid_client,
+		// ...) and the sentence is in error_description/message. parseError reads
+		// that shape too.
+		apiErr := parseError(resp.StatusCode, resp.Header, raw)
 		if resp.StatusCode == http.StatusUnauthorized {
 			apiErr.Message = "the API key was rejected (wrong client id/secret, revoked, or expired)"
 		}
@@ -295,14 +280,14 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 			return nil, nil, readErr
 		}
 		if resp.StatusCode == http.StatusUnauthorized && attempt == 0 {
-			apiErr := parseError(resp.StatusCode, raw)
+			apiErr := parseError(resp.StatusCode, resp.Header, raw)
 			if apiErr.Code != "api_key_inactive" {
 				continue
 			}
 			return nil, nil, apiErr
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, nil, parseError(resp.StatusCode, raw)
+			return nil, nil, parseError(resp.StatusCode, resp.Header, raw)
 		}
 		if len(raw) > maxResponseBytes {
 			return nil, nil, fmt.Errorf("%s %s: %w", method, path, ErrResponseTooLarge)
@@ -312,43 +297,6 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		}
 		return raw, resp.Header, nil
 	}
-}
-
-func parseError(status int, raw []byte) *APIError {
-	e := &APIError{Status: status}
-	var body struct {
-		Error   any    `json:"error"`
-		Message string `json:"message"`
-		Code    string `json:"code"`
-		Title   string `json:"title"`
-	}
-	if json.Unmarshal(raw, &body) == nil {
-		e.Code = body.Code
-		switch v := body.Error.(type) {
-		case string:
-			if body.Code == "" && body.Message != "" && !strings.Contains(v, " ") {
-				e.Code, e.Message = v, body.Message
-			} else {
-				e.Message = v
-			}
-		}
-		if e.Message == "" {
-			e.Message = firstNonEmpty(body.Message, body.Title)
-		}
-	}
-	if e.Message == "" && len(raw) > 0 && len(raw) < 300 {
-		e.Message = strings.TrimSpace(string(raw))
-	}
-	return e
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // AuthTransport adds a fresh bearer token to every request. The remote MCP

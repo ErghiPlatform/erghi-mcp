@@ -36,3 +36,21 @@ ignored server-side, so a filtered answer would quietly cover the whole workspac
   uses it (225 of 238), and why the other 13 are not exposed (Meta sign-in popups, the
   reply-engine runtime, one legacy duplicate route).
 - A tool may now set `OpenWorldHint` itself; `add` no longer overwrites it.
+- Errors follow the API's error envelope (`{ error, message, code, errors?, ...extras }`):
+  the client branches on `code` and shows the `error`/`message` sentence. Tool errors now
+  list per-field validation messages (`errors`), say how long to wait on a 429
+  (`retryAfter` or the `Retry-After` header), and show the `correlationId` of a 500.
+  The older shapes still parse, so this works against the current production API and
+  the normalised one: a code in `error`, upper-case billing codes (now lower-cased, e.g.
+  `conversation_limit_reached`), `human_name` (read as `humanName`), ProblemDetails,
+  plain-text and empty bodies.
+- The token exchange reads the OAuth error shape (`error` = OAuth code, sentence in
+  `error_description`/`message`), so a failed exchange shows `invalid_request: The
+  request body is not valid JSON.` instead of the code twice.
+- A 403 gets the "missing scope" hint only for scope codes (`scope_required`,
+  `insufficient_scope`, `forbidden`, a code-less 403, ...) and names the `requiredScope`
+  when the API sends it; `plan_*` codes get a plan-upgrade hint instead, and other
+  specific 403s (`api_key_not_allowed`, ...) no hint.
+- "This Erghi server doesn't support ... yet" and the social comment "not found" are
+  now detected from any generic 404 (empty body, or the envelope's stock `not_found`
+  sentence), since the normalised API no longer sends empty 404s.

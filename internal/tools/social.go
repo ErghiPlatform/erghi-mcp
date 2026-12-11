@@ -50,10 +50,10 @@ func (r *registry) callSocial(ctx context.Context, method, path string, q url.Va
 	var out any
 	var err error
 	if strings.HasPrefix(path, socialBase+"/comments/") {
-		// An empty 404 here is an unknown comment id as much as an old server.
+		// A generic 404 here is an unknown comment id as much as an old server.
 		out, err = r.api.Do(ctx, method, path, q, body)
 		var apiErr *erghi.APIError
-		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Message == "" {
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Generic() {
 			return nil, errors.New("comment not found (or this Erghi server doesn't support the social inbox yet)")
 		}
 	} else {

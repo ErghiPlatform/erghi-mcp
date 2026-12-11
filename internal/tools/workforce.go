@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 
 	"github.com/ErghiPlatform/erghi-mcp/internal/erghi"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,16 +31,16 @@ var (
 )
 
 // callFeature sends a request to an endpoint that only newer Erghi servers have.
-// A 404 with no body is what an unknown route answers; the API's own "not
-// found" answers carry a message or a code, so they pass through unchanged.
+// A generic 404 (an empty body, or the envelope's stock not_found sentence) is
+// what an unknown route answers; the API's own "not found" answers carry a
+// specific code or sentence, so they pass through unchanged.
 func (r *registry) callFeature(ctx context.Context, feature, method, path string, q url.Values, body any) (any, error) {
 	raw, err := r.api.Do(ctx, method, path, q, body)
 	if err == nil {
 		return raw, nil
 	}
 	var apiErr *erghi.APIError
-	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "" &&
-		(apiErr.Message == "" || strings.EqualFold(apiErr.Message, "not found")) {
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Generic() {
 		return nil, fmt.Errorf("this Erghi server doesn't support %s yet", feature)
 	}
 	return nil, err

@@ -59,6 +59,10 @@ func newFakeAPI(t *testing.T, permission any) (*fakeAPI, *httptest.Server) {
 		switch r.URL.Path {
 		case "/empty":
 			w.WriteHeader(http.StatusNoContent)
+		case "/limited":
+			w.Header().Set("Retry-After", "4")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":"Rate limit exceeded","message":"Rate limit exceeded","code":"rate_limited"}`))
 		case "/forbidden":
 			w.WriteHeader(http.StatusForbidden)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "API keys cannot call this endpoint.", "code": "api_key_not_allowed"})
